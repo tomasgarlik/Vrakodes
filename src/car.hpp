@@ -778,158 +778,104 @@ void change_driving_car_vars(){
     return;
 }
 void calculate_car_deformation_1(cardata& car) {
-    for (int j = 0; j < CAR_MESH_GROUPS; j++) {
+    for (j=0;j<CAR_MESH_GROUPS;j++){
         for (int i = 0; i < car.vertices_count; i++) {
             car_vertex &vv = car.vertices[i];
-            if (vv.group != j) continue;
+            if (vv.group==j){
+                Vec3 vPos = {vv.x, vv.y, vv.z};
 
-            Vec3 vPos = {vv.x, vv.y, vv.z};
+                // 1. Najdi 3 nejbližší fyzikální body (velmi hrubý search)
+                // Pro 10k vertexů to může chvíli trvat, ale běží to jen jednou.
+                int bestIdx[3] = {-1, -1, -1};
+                float bestDist[3] = {1e10, 1e10, 1e10};
 
-            // 1. tři nejbližší fyzikální body (tvůj původní výběr)
-            int bestIdx[3] = {-1, -1, -1};
-            float bestDist[3] = {1e10, 1e10, 1e10};
+                for (int p = 0; p < car.points_count; p++) {
+                    if (car.points[p].group==j){
+                    
+                        Vec3 pPos = {car.points[p].x, car.points[p].y, car.points[p].z};
+                        float d = lengthSq(sub(vPos, pPos));
 
-            for (int p = 0; p < MAX_PARTS; p++) {
-                if (car.points[p].group == j) {
-                    Vec3 pPos = {car.points[p].x, car.points[p].y, car.points[p].z};
-                    float d = lengthSq(sub(vPos, pPos));
-
-                    if (d < bestDist[0]) {
-                        bestDist[2] = bestDist[1]; bestIdx[2] = bestIdx[1];
-                        bestDist[1] = bestDist[0]; bestIdx[1] = bestIdx[0];
-                        bestDist[0] = d; bestIdx[0] = p;
-                    } else if (d < bestDist[1]) {
-                        bestDist[2] = bestDist[1]; bestIdx[2] = bestIdx[1];
-                        bestDist[1] = d; bestIdx[1] = p;
-                    } else if (d < bestDist[2]) {
-                        bestDist[2] = d; bestIdx[2] = p;
+                        if (d < bestDist[0]) {
+                            bestDist[2] = bestDist[1]; bestIdx[2] = bestIdx[1];
+                            bestDist[1] = bestDist[0]; bestIdx[1] = bestIdx[0];
+                            bestDist[0] = d; bestIdx[0] = p;
+                        } else if (d < bestDist[1]) {
+                            bestDist[2] = bestDist[1]; bestIdx[2] = bestIdx[1];
+                            bestDist[1] = d; bestIdx[1] = p;
+                        } else if (d < bestDist[2]) {
+                            bestDist[2] = d; bestIdx[2] = p;
+                        }
                     }
                 }
+                if (bestIdx[0] == -1 || bestIdx[1] == -1 || bestIdx[2] == -1){
+                    vv.fyz_ref_points[0] = 0;
+                    vv.fyz_ref_points[1] = 0;
+                    vv.fyz_ref_points[2] = 0;
+                    vv.weights[0] = 1.0f;
+                    vv.weights[1] = 0.0f;
+                    vv.weights[2] = 0.0f;
+                    vv.height_offset = 0.0f;
+                    continue;
+                }
+                vv.fyz_ref_points[0] = bestIdx[0];
+                vv.fyz_ref_points[1] = bestIdx[1];
+                vv.fyz_ref_points[2] = bestIdx[2];
+
+                // 2. Výpočet vah (Barycentrické souřadnice v 3D prostoru)
+                Vec3 A = {car.points[bestIdx[0]].x, car.points[bestIdx[0]].y, car.points[bestIdx[0]].z};
+                Vec3 B = {car.points[bestIdx[1]].x, car.points[bestIdx[1]].y, car.points[bestIdx[1]].z};
+                Vec3 C = {car.points[bestIdx[2]].x, car.points[bestIdx[2]].y, car.points[bestIdx[2]].z};
+
+                Vec3 v0 = sub(B, A), v1 = sub(C, A), v2 = sub(vPos, A);
+                float d00 = dot(v0, v0);
+                float d01 = dot(v0, v1);
+                float d11 = dot(v1, v1);
+                float d20 = dot(v2, v0);
+                float d21 = dot(v2, v1);
+                float denom = d00 * d11 - d01 * d01;
+
+                vv.weights[1] = (d11 * d20 - d01 * d21) / denom;
+                vv.weights[2] = (d00 * d21 - d01 * d20) / denom;
+                vv.weights[0] = 1.0f - vv.weights[1] - vv.weights[2];
+
+                // 3. Výpočet height_offset (vzdálenost od roviny ABC)
+                Vec3 normal = normalize(cross(v0, v1));
+                vv.height_offset = dot(sub(vPos, A), normal);
             }
-
-            // fallback: méně než 3 body ve skupině -> vertex se nehýbe
-            if (bestIdx[0] == -1 || bestIdx[1] == -1 || bestIdx[2] == -1) {
-                vv.fyz_ref_points[0] = vv.fyz_ref_points[1] = vv.fyz_ref_points[2] = -1;
-                vv.weights[0] = 1; vv.weights[1] = 0; vv.weights[2] = 0;
-                vv.loc[0] = vv.loc[1] = vv.loc[2] = 0;
-                vv.restScale = 0;
-                continue;
-            }
-
-            int id[3] = {bestIdx[0], bestIdx[1], bestIdx[2]};
-            Vec3 Q[3];
-            for (int k = 0; k < 3; k++)
-                Q[k] = {car.points[id[k]].x, car.points[id[k]].y, car.points[id[k]].z};
-
-            // 2. seřaď tak, aby nejdelší hrana byla mezi body 0 a 1
-            float lAB = lengthSq(sub(Q[1], Q[0]));
-            float lAC = lengthSq(sub(Q[2], Q[0]));
-            float lBC = lengthSq(sub(Q[2], Q[1]));
-            if (lAC >= lAB && lAC >= lBC)      { std::swap(id[1], id[2]); std::swap(Q[1], Q[2]); }
-            else if (lBC >= lAB && lBC >= lAC) { std::swap(id[0], id[2]); std::swap(Q[0], Q[2]); }
-
-            Vec3 A = Q[0], B = Q[1], C = Q[2];
-            Vec3 v0 = sub(B, A), v1 = sub(C, A), v2 = sub(vPos, A);
-
-            // 3. barycentrické váhy
-            float d00 = dot(v0, v0), d01 = dot(v0, v1), d11 = dot(v1, v1);
-            float d20 = dot(v2, v0), d21 = dot(v2, v1);
-            float denom = d00 * d11 - d01 * d01;
-
-            float w[3];
-            if (fabsf(denom) < 1e-12f) {
-                // kolineární body: vertex se přilepí na nejbližší bod
-                w[0] = 1; w[1] = 0; w[2] = 0;
-            } else {
-                w[1] = (d11 * d20 - d01 * d21) / denom;
-                w[2] = (d00 * d21 - d01 * d20) / denom;
-                w[0] = 1.0f - w[1] - w[2];
-            }
-
-            // 4. ořež na <0,1> a přenormuj
-            for (int k = 0; k < 3; k++) w[k] = fmaxf(0.0f, w[k]);
-            float s = w[0] + w[1] + w[2];
-            if (s < 1e-8f) { w[0] = 1; w[1] = w[2] = 0; s = 1; }
-            for (int k = 0; k < 3; k++) w[k] /= s;
-
-            vv.fyz_ref_points[0] = id[0];
-            vv.fyz_ref_points[1] = id[1];
-            vv.fyz_ref_points[2] = id[2];
-            vv.weights[0] = w[0]; vv.weights[1] = w[1]; vv.weights[2] = w[2];
-
-            // 5. bod na trojúhelníku a zbytek v lokálním rámu
-            Vec3 P = {A.x*w[0] + B.x*w[1] + C.x*w[2],
-                      A.y*w[0] + B.y*w[1] + C.y*w[2],
-                      A.z*w[0] + B.z*w[1] + C.z*w[2]};
-
-            Vec3 d = sub(vPos, P);
-            Vec3 cr = cross(v0, v1);
-            float crLen = sqrtf(dot(cr, cr));
-
-            if (crLen < 1e-8f || d00 < 1e-12f) {
-                // degenerovaný rám: ulož světový offset (update to pozná stejnou podmínkou)
-                vv.loc[0] = d.x; vv.loc[1] = d.y; vv.loc[2] = d.z;
-            } else {
-                Vec3 nrm = {cr.x / crLen, cr.y / crLen, cr.z / crLen};
-                Vec3 e1  = normalize(v0);
-                Vec3 e2  = cross(nrm, e1);
-                vv.loc[0] = dot(d, e1);
-                vv.loc[1] = dot(d, e2);
-                vv.loc[2] = dot(d, nrm);
-            }
-
-            vv.restScale = (sqrtf(lAB) + sqrtf(lAC) + sqrtf(lBC)) / 3.0f;
         }
     }
 }
 void update_car_mesh_1(cardata& car) {
     for (int i = 0; i < car.vertices_count; i++) {
         car_vertex &vv = car.vertices[i];
-        int r0 = vv.fyz_ref_points[0], r1 = vv.fyz_ref_points[1], r2 = vv.fyz_ref_points[2];
-        if (r0 < 0 || r0 >= car.points_count ||
-            r1 < 0 || r1 >= car.points_count ||
-            r2 < 0 || r2 >= car.points_count) continue;
-
-        Vec3 A = {car.points[r0].x, car.points[r0].y, car.points[r0].z};
-        Vec3 B = {car.points[r1].x, car.points[r1].y, car.points[r1].z};
-        Vec3 C = {car.points[r2].x, car.points[r2].y, car.points[r2].z};
-
-        // 1. pozice na trojúhelníku (kladné váhy, nic se nezesiluje)
-        Vec3 P = {A.x*vv.weights[0] + B.x*vv.weights[1] + C.x*vv.weights[2],
-                  A.y*vv.weights[0] + B.y*vv.weights[1] + C.y*vv.weights[2],
-                  A.z*vv.weights[0] + B.z*vv.weights[1] + C.z*vv.weights[2]};
-
-        Vec3 cr = cross(sub(B, A), sub(C, A));
-        float len2 = dot(cr, cr);
-        Vec3 AB = sub(B, A);
-        float lenAB2 = dot(AB, AB);
-
-        if (len2 < 1e-12f || lenAB2 < 1e-12f) {
-            // degenerovaný trojúhelník: jen posun
-            vv.x = P.x + vv.loc[0];
-            vv.y = P.y + vv.loc[1];
-            vv.z = P.z + vv.loc[2];
+        if (vv.fyz_ref_points[0] < 0 || vv.fyz_ref_points[0] >= car.points_count ||
+            vv.fyz_ref_points[1] < 0 || vv.fyz_ref_points[1] >= car.points_count ||
+            vv.fyz_ref_points[2] < 0 || vv.fyz_ref_points[2] >= car.points_count) {
             continue;
         }
+        // Získej aktuální pozice fyzikálních bodů
+        point &pA = car.points[vv.fyz_ref_points[0]];
+        point &pB = car.points[vv.fyz_ref_points[1]];
+        point &pC = car.points[vv.fyz_ref_points[2]];
+        
+        Vec3 A = {pA.x, pA.y, pA.z};
+        Vec3 B = {pB.x, pB.y, pB.z};
+        Vec3 C = {pC.x, pC.y, pC.z};
 
-        // 2. tuhý rám trojúhelníku
-        float inv = 1.0f / sqrtf(len2);
-        Vec3 nrm = {cr.x * inv, cr.y * inv, cr.z * inv};
-        float invAB = 1.0f / sqrtf(lenAB2);
-        Vec3 e1 = {AB.x * invAB, AB.y * invAB, AB.z * invAB};
-        Vec3 e2 = cross(nrm, e1);
+        // 1. Základní pozice na ploše trojúhelníku pomocí vah
+        float newX = A.x * vv.weights[0] + B.x * vv.weights[1] + C.x * vv.weights[2];
+        float newY = A.y * vv.weights[0] + B.y * vv.weights[1] + C.y * vv.weights[2];
+        float newZ = A.z * vv.weights[0] + B.z * vv.weights[1] + C.z * vv.weights[2];
 
-        // 3. jemné škálování zbytku podle celkové změny velikosti trojúhelníku (omezené)
-        float sc = 1.0f;
-        if (vv.restScale > 1e-8f) {
-            float cur = (sqrtf(lenAB2) + sqrtf(lengthSq(sub(C, A))) + sqrtf(lengthSq(sub(C, B)))) / 3.0f;
-            sc = fmaxf(0.5f, fminf(2.0f, cur / vv.restScale));
-        }
-        float l0 = vv.loc[0] * sc, l1 = vv.loc[1] * sc, l2 = vv.loc[2] * sc;
-
-        vv.x = P.x + e1.x*l0 + e2.x*l1 + nrm.x*l2;
-        vv.y = P.y + e1.y*l0 + e2.y*l1 + nrm.y*l2;
-        vv.z = P.z + e1.z*l0 + e2.z*l1 + nrm.z*l2;
+        // 2. Přidání height_offsetu ve směru aktuální normály
+        Vec3 normal = normalize(cross(sub(B, A), sub(C, A)));
+        
+        vv.x = newX + normal.x * vv.height_offset;
+        vv.y = newY + normal.y * vv.height_offset;
+        vv.z = newZ + normal.z * vv.height_offset;
+        
+        // Bonus: Update vizuální normály vertexu (aby fungovalo stínování při deformaci)
+        vv.nx = normal.x; vv.ny = normal.y; vv.nz = normal.z;
     }
 }
 #include <sys/stat.h>
@@ -1152,7 +1098,7 @@ void calculate_car_deformation_2(cardata& car) {
                 int bestIdx[3] = {-1, -1, -1};
                 float bestDist[3] = {1e10, 1e10, 1e10};
 
-                for (int p = 0; p < MAX_PARTS; p++) {
+                for (int p = 0; p < car.points_count; p++) {
                     if (car.points[p].group == j) {
                         Vec3 pPos = {car.points[p].x, car.points[p].y, car.points[p].z};
                         float d = lengthSq(sub(vPos, pPos));

@@ -848,17 +848,14 @@ inline void process_shift(cardata& car){
     }
 }
 void step_simulation(float dt, bool only_one_step=false) {
-    if (only_one_step){
-        simulation_steps=1;
-    } else {
-        simulation_steps=(int)((dt/(1.0f/SIMULATION_FREQ))*0.95f);
-    }
-    dt=1.0f/(float)(SIMULATION_FREQ);
+    static flotel debt=0.0f;
+    dt+=debt;
+    simulation_steps=(int)((dt/(1.0f/SIMULATION_FREQ))*0.95f);
+    step_dt=1.0f/(float)(SIMULATION_FREQ);
     if (shall_load_car){
-        dt/=2.0f;
+        step_dt/=2.0f;
         shall_load_car=false;
     }
-    step_dt=dt;
     cars_collided_faces.clear();
     for (int hovno=0;hovno<cars.size();hovno++){
         cars_collided_faces.push_back({});
@@ -868,20 +865,22 @@ void step_simulation(float dt, bool only_one_step=false) {
         cars[hovno].oldz=cars[hovno].pos_z;
     }
     simulation_steps/=collision_skip_rate;
-    if (simulation_steps<1){
+    if (only_one_step){
         simulation_steps=1;
+    } else {
+        debt=dt-(flotel)(simulation_steps*collision_skip_rate)*step_dt;
     }
     for (l=0;l<simulation_steps;l++){
         if ((int)cars.size() >= 3) {
             int worker_count = std::min((int)cars.size(), max_simulation_threads);
             if (worker_count <= 1) {
-                simulate_car_range(0, (int)cars.size(), dt);
+                simulate_car_range(0, (int)cars.size(), step_dt);
             } else {
                 ensure_physics_workers(worker_count);
                 assign_physics_ranges(worker_count);
             }
         } else {
-            simulate_car_range(0, (int)cars.size(), dt);
+            simulate_car_range(0, (int)cars.size(), step_dt);
         }
 
         for (int c = 0; c < (int)cars.size(); ++c) {
@@ -894,7 +893,7 @@ void step_simulation(float dt, bool only_one_step=false) {
             }
             calculate_ballz_collisions(c);
         }
-        simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(0, (int)cars.size(), dt);
+        simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(0, (int)cars.size(), step_dt);
         for (int cc = 0; cc < (int)cars.size(); ++cc) {
             for (int c = 0; c < (int)cars.size(); ++c) {
                 cardata& carr = cars[c];
@@ -915,7 +914,7 @@ void step_simulation(float dt, bool only_one_step=false) {
                 for (int p_idx = 0; p_idx < carr.points_count; ++p_idx) {
                     point& p = carr.points[p_idx];
                     if (p.collide) {
-                        calculate_softsoft_collisions(p, c, cc, dt);
+                        calculate_softsoft_collisions(p, c, cc, step_dt);
                     }
                 }
             }
@@ -941,9 +940,7 @@ void step_simulation(float dt, bool only_one_step=false) {
         float dy = carr.pos_y - carr.oldy;
         float dz = carr.pos_z - carr.oldz;
         float distance = sqrtf(dx*dx + dy*dy + dz*dz);
-        if (dt > 0.0f) {
-            carr.velocity = (distance / (dt*simulation_steps*collision_skip_rate)) * 3.6f;
-        }
+        carr.velocity = (distance / (step_dt*simulation_steps*collision_skip_rate)) * 3.6f;
     }
 
 }

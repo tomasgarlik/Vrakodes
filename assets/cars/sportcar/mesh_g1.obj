@@ -1,6 +1,6 @@
 # Blender 3.6.23
 # www.blender.org
-mtllib mesh_body.mtl
+mtllib mesh_g1.mtl
 o grila_Plane.002
 v -0.183319 -0.212955 -1.641848
 v -0.183528 -0.205758 -1.643143

@@ -22,7 +22,6 @@
 #define OBJ_JOINT_GROUP     0
 #define OBJ_JOINT_STIFF    50.0f
 #define OBJ_JOINT_DAMP     0.8f
-#define OBJ_JOINT_MINLEN   0.8f
 #define OBJ_JOINT_ELASTIC  0.05f
 #define HOVER_TOLERANCE 10
 #define ATTRIBUTE_LB 1
@@ -161,13 +160,12 @@ void openfunc()
             sscanf(line,
                 " {\"p1\":%d,\"p2\":%d,\"group\":%d,"
                 "\"stiffness\":%f,\"damping\":%f,"
-                "\"min_len\":%f,\"elastic_margin\":%f,\"attribute\":%d,\"snap\":%d}",
+                "\"elastic_margin\":%f,\"attribute\":%d,\"snap\":%d}",
                 &j.p1,
                 &j.p2,
                 &j.group,
                 &j.stiffness,
                 &j.damping,
-                &j.min_len,
                 &j.elastic_margin,
                 &j.attribute,
                 &j.snap
@@ -273,14 +271,13 @@ void saveasfunc(){
         fprintf(f,
             "    {\"p1\":%d,\"p2\":%d,\"group\":%d,"
             "\"stiffness\":%f,\"damping\":%f,"
-            "\"min_len\":%f,\"elastic_margin\":%f,\"attribute\":%d,\"snap\":%d,"
+            "\"elastic_margin\":%f,\"attribute\":%d,\"snap\":%d,"
             "\"comment\":\"%s\"}",
             joints[i].p1,
             joints[i].p2,
             joints[i].group,
             joints[i].stiffness,
             joints[i].damping,
-            joints[i].min_len,
             joints[i].elastic_margin,
             joints[i].attribute,
             (int)(joints[i].snap),
@@ -423,7 +420,6 @@ void load_obj() {
                 j->group           = OBJ_JOINT_GROUP;
                 j->stiffness      = OBJ_JOINT_STIFF;
                 j->damping        = OBJ_JOINT_DAMP;
-                j->min_len        = OBJ_JOINT_MINLEN;
                 j->elastic_margin = OBJ_JOINT_ELASTIC;
                 j->selected       = false;
                 j->exists         = true;
@@ -1189,9 +1185,6 @@ void render(SDL_Renderer* renderer){
                             if (damping.dashed){
                                 damping.text=std::to_string((int)(joints[i].damping*100.0f));
                             }
-                            if (min_len.dashed){
-                                min_len.text=std::to_string((int)(joints[i].min_len*100.0f));
-                            }
                             if (elastic_margin.dashed){
                                 elastic_margin.text=std::to_string((int)(joints[i].elastic_margin*100.0f));
                             }
@@ -1202,13 +1195,11 @@ void render(SDL_Renderer* renderer){
                             attribute.dashed=false;
                             stiffness.dashed=false;
                             damping.dashed=false;
-                            min_len.dashed=false;
                             elastic_margin.dashed=false;
                             joints[i].group=group.selected;
                             joints[i].attribute=attribute.selected;
                             joints[i].stiffness=(float)stiffness.number/100.0f;
                             joints[i].damping=(float)damping.number/100.0f;
-                            joints[i].min_len=(float)min_len.number/100.0f;
                             joints[i].elastic_margin=(float)elastic_margin.number/100.0f;
                             joints[i].snap=snap.checked;
                         }
@@ -1643,7 +1634,6 @@ int main() {
         SDL_RenderFillRect(renderer, &rect4);
         displayTex(renderer, createTextTexture(renderer, "                                     Joint                                                                                  Point                                                 Group              "), pxlenght(120), pxlenght(2), pxlenght(18));
         displayTex(renderer, createTextTexture(renderer, "Stiff. :"), pxlenght(230), pxlenght(STANDARTPICEHEIGHT), pxlenght(18));
-        displayTex(renderer, createTextTexture(renderer, "Minlen:"), pxlenght(220), pxlenght(STANDARTPICEHEIGHT*2), pxlenght(18));
         displayTex(renderer, createTextTexture(renderer, "Damp:"), pxlenght(340), pxlenght(STANDARTPICEHEIGHT), pxlenght(18));
         displayTex(renderer, createTextTexture(renderer, "Elastic margin:"), pxlenght(340), pxlenght(STANDARTPICEHEIGHT*2), pxlenght(18));
         displayTex(renderer, createTextTexture(renderer, "Fric.:"), pxlenght(512), pxlenght(STANDARTPICEHEIGHT*2), pxlenght(18));
@@ -1711,7 +1701,6 @@ float aktualni_vaha = 0.0f;
         }
         some_dropmenu_opened=false;
         updateNumberInputBox(renderer,&stiffness);
-        updateNumberInputBox(renderer,&min_len);
         updateNumberInputBox(renderer,&mass);
         updateNumberInputBox(renderer,&damping);
         updateNumberInputBox(renderer,&elastic_margin);

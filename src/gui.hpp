@@ -936,6 +936,15 @@ void display_pause_menu(){
     if (display_button(450, 500, 250, 80, "More...")){
         show_more_menu=true;
     }
+    if (cars.size()>1){
+        if (display_button(100,500,250,80,"Delete this vehicle")){
+            cars.erase(cars.begin() + driving_car);
+            if (driving_car>=cars.size()){
+                driving_car--;
+            }
+        }
+    }
+
 }
 bool render_hud(){
     log("rendering hud");

@@ -1,5 +1,4 @@
 numberinputbox stiffness;
-numberinputbox min_len;
 numberinputbox mass;
 numberinputbox damping;
 numberinputbox elastic_margin;

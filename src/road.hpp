@@ -21,7 +21,7 @@
 #endif
 // #define ROAD_LOGGING 1
 void subdivide_roads(int start_part_idx, int end_part_idx) {
-    return;
+    // return;
     if (start_part_idx >= end_part_idx) return;
     if (start_part_idx < 0 || end_part_idx > roadparts_len) return;
 
@@ -739,6 +739,59 @@ void gen_road_fallback(Vec3 road_start, Vec3 road_end, float width, float roadpa
 
     }
 }
+void snap_road_from_index(int index, flaot snapdist){
+    struct jksah {
+        bool snapped=false;
+        int index;
+    };
+    std::vector<jksah> psdata;
+    psdata.resize(roadpoints.size()-index,jksah{false, 0});
+    int min_part_ind=0; //minimum index of a part containing >index
+    for (auto& p:roadparts){
+        if (p.p1>=index || p.p2>=index){
+            break;
+        }
+        min_part_ind++;
+    }
+    for (int ind=index;ind<roadpoints.size();ind++){
+        roadpoint& p=roadpoints[ind]; //the one that will be maybe snapped
+        for (int ind2=0;ind2<index;ind2++){
+            roadpoint& p2=roadpoints[ind2]; // the one it could be snapped to
+            float dx=p.x-p2.x;
+            float dy=p.y-p2.y;
+            float dist=sqrtf(dx*dx+dy*dy);
+            if (dist<snapdist){
+                psdata[ind-index].snapped=true;
+                psdata[ind-index].index=ind2;
+            }
+        }
+    }
+    for (int ind=min_part_ind;ind<roadparts.size();ind++){
+        bool dfs=false;
+        if (roadparts[ind].p1>=index){
+            jksah j=psdata[roadparts[ind].p1-index];
+            if (j.snapped){
+                roadparts[ind].p1=j.index;
+                dfs=true;
+            }
+        }
+        if (roadparts[ind].p2>=index){
+            jksah j=psdata[roadparts[ind].p2-index];
+            if (j.snapped){
+                roadparts[ind].p2=j.index;
+                if (dfs){
+                    roadparts.erase(roadparts.begin()+ind);
+                    ind--;
+                }
+            }
+        }
+    }
+}
+
+
+
+
+
 bool can_make_ending(Vec3 start, Vec3 end){
     return true;
 }
@@ -1264,6 +1317,9 @@ bool ggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size,
             }
         }
     }
+    if (uspech){
+        snap_road_from_index(orig_roadpoints_len+1, roadpart_size*0.8f);
+    }
     printf(YELLOW"    ggen_road returning uspech=%d\n" RESET, uspech);
     return uspech;
 }
@@ -1541,7 +1597,7 @@ bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate=f
         Vec2 mep={road_end.x, road_end.z};
         major_road_points.push_back(msp);
         major_road_points.push_back(mep);
-        printf("[gen road] generated road from %d, %d to %d, %d and made %d roasparts\n", (int)road_start.x, (int)road_start.z, (int)road_end.x, (int)road_end.z, roadparts_len-orig_roadparts_len);
+        printf("[gen road] generated road from %d, %d to %d, %d and made %d roadparts\n", (int)road_start.x, (int)road_start.z, (int)road_end.x, (int)road_end.z, roadparts_len-orig_roadparts_len);
         int end_part_idx = (int)roadparts.size();
         limit_road_incline(start_part_idx, end_part_idx, 0.1f); // max sklon 0.5 = 26.565°
 

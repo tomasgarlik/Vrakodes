@@ -7,14 +7,6 @@ stiffness = {
     .size=55,
     .maxnum=1000000
 };
-min_len = {
-    .xpos=280,
-    .ypos=STANDARTPICEHEIGHT*2,
-    .text="80",
-    .active=false,
-    .size=55,
-    .maxnum=100
-};
 damping = {
     .xpos=390,
     .ypos=STANDARTPICEHEIGHT,

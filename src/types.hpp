@@ -57,9 +57,6 @@ typedef struct {
 	int group;
 	float u;
 	float v;
-	float loc[3];       // zbytek v lokálním rámu
-	float restScale;    // průměrná délka hrany v klidu
-	int   loc_mode;
 	Vec3 relative_offset;  // Offset from reference point in local space
 } car_vertex;
 typedef struct {

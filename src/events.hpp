@@ -226,7 +226,9 @@ int process_events(SDL_Window* screen)
 	// clic=false;
 	// While at least one event present
 	while (SDL_PollEvent(&event)) {
-		ImGui_ImplSDL2_ProcessEvent(&event);
+		if (render_imgui && menu_type==MENU_TYPE_PAUSE){
+			ImGui_ImplSDL2_ProcessEvent(&event);
+		}
 		switch (event.type) {
 			case SDL_QUIT:
 				quit(0);

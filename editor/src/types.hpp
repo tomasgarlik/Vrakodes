@@ -72,7 +72,6 @@ typedef struct {
     int group;
     float stiffness;
     float damping;
-    float min_len;
     float elastic_margin;
     bool selected;
     bool exists;

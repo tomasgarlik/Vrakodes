@@ -1,0 +1,5 @@
+# Blender 3.6.23
+# www.blender.org
+mtllib extra_front_roof_point.mtl
+o extra_front_roof_point
+v -0.017032 0.686416 0.155322

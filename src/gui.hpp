@@ -1102,8 +1102,6 @@ bool render_hud(){
     return false;
 }
 void render_imgui(){
-    if (!render_imgui){return;}
-    if (menu_type!=MENU_TYPE_PAUSE){return;}
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
@@ -1113,7 +1111,7 @@ void render_imgui(){
 
 
 
-
+if (render_imgui && menu_type==MENU_TYPE_PAUSE){
     if (show_more_menu){
         ImGui::Begin("Extra functions");
 
@@ -1281,7 +1279,7 @@ void render_imgui(){
         ImGui::End();
     }
 
-
+}
 
     
     // 3. Render

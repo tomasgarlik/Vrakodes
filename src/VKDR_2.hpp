@@ -795,10 +795,12 @@ static void drawAllGeometry(GLuint prog){
         Mat4 model=m_identity(); glUniformMatrix4fv(locM,1,GL_FALSE,model.m);
         glBindVertexArray(b.vao); glDrawArrays(GL_TRIANGLES,0,b.indexCount);
     }
-    for(auto &car:cars){
-        if(car.vao==0) continue;
-        Mat4 model=m_identity(); glUniformMatrix4fv(locM,1,GL_FALSE,model.m);
-        glBindVertexArray(car.vao); glDrawArrays(GL_TRIANGLES,0,car.faces_count*3);
+    if(debug.mode != DEBUG_JOINT_FORCE && debug.mode != DEBUG_JOINT_FORCE_PER_STIFFNESS){
+        for(auto &car:cars){
+            if(car.vao==0) continue;
+            Mat4 model=m_identity(); glUniformMatrix4fv(locM,1,GL_FALSE,model.m);
+            glBindVertexArray(car.vao); glDrawArrays(GL_TRIANGLES,0,car.faces_count*3);
+        }
     }
 }
 void rl(std::string text){
@@ -888,7 +890,7 @@ void VKDR2_render_fancy(){
     // ----------------------------------------------------------
     // CAR pass — progCar_tech
     // ----------------------------------------------------------
-    if(debug == 0 || debug == 1){
+    if(debug.mode== 0 || debug.mode== 1){
         glUseProgram(progCar_tech);
         glUniformMatrix4fv(uV_carTech, 1, GL_FALSE, view.m);
         glUniformMatrix4fv(uP_carTech, 1, GL_FALSE, proj.m);
@@ -1067,7 +1069,7 @@ glUseProgram(progSkybox);
     // Texture units: 0=albedo  1=roughness  4=shadowMap  6=skybox
     // ----------------------------------------------------------
     rl("car pass");
-    if(shader_level>=1 && (debug == 0 || debug==1)){
+    if(shader_level>=1 && (debug.mode== 0 || debug.mode==1)){
         glUseProgram(prog3DCar);
         glUniformMatrix4fv(uV_car,1,GL_FALSE,view.m);
         glUniformMatrix4fv(uP_car,1,GL_FALSE,proj.m);

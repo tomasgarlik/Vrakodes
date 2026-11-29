@@ -934,7 +934,7 @@ void display_pause_menu(){
 		}
     }
     if (display_button(450, 500, 250, 80, "More...")){
-        show_more_menu=true;
+        show_more_menu=!show_more_menu;
     }
     if (cars.size()>1){
         if (display_button(100,500,250,80,"Delete this vehicle")){
@@ -979,7 +979,7 @@ bool render_hud(){
                 driving_car,
                 cars[driving_car].joints_count,
                 cars[driving_car].points_count,
-                debug,
+                debug.mode,
                 chunks_loaded,
                 max_chunks_loaded,
                 closest_roadpoint,
@@ -1115,13 +1115,13 @@ if (render_imgui && menu_type==MENU_TYPE_PAUSE){
     if (show_more_menu){
         ImGui::Begin("Extra functions");
 
-    // 1. Tlačítko, které po kliknutí vyvolá popup menu
-    // if (ImGui::Button("Otevřít akční menu")) {
-    //     ImGui::OpenPopup("MojeVyskakovaciMenu");
-    // }
+        // 1. Tlačítko, které po kliknutí vyvolá popup menu
+        // if (ImGui::Button("Otevřít akční menu")) {
+        //     ImGui::OpenPopup("MojeVyskakovaciMenu");
+        // }
 
-    // // 2. Samotné vyskakovací menu
-    // if (ImGui::BeginPopup("MojeVyskakovaciMenu")) {
+        // // 2. Samotné vyskakovací menu
+        // if (ImGui::BeginPopup("MojeVyskakovaciMenu")) {
         
         if (ImGui::MenuItem("sfh")) {
             // akce
@@ -1229,6 +1229,21 @@ if (render_imgui && menu_type==MENU_TYPE_PAUSE){
             //     }
             //     ImGui::EndMenu();
             // }
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Debug")) {
+            if (ImGui::BeginMenu("Joint line thickness")) {
+                ImGui::SliderFloat("Thickness", &debug.joint_rendered_thickness, 0.001f, 0.1f, "%.3f");
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Hide groups")){
+                for (int group = 0; group < MAX_GROUPS; group++) {
+                    char label[32];
+                    snprintf(label, sizeof(label), "Hide group %d", group);
+                    ImGui::Checkbox(label, &debug.hide_group[group]);
+                }
+                ImGui::EndMenu();
+            }
             ImGui::EndMenu();
         }
         static bool show_step_simulation_benchmark=false;

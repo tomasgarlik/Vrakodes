@@ -69,9 +69,9 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen)
 		rubish = system("scrot");
 		break;
 	case SDLK_F3:
-		debug++;
-		if (debug>DEBUG_MODES-1){
-			debug=0;
+		debug.mode++;
+		if (debug.mode>DEBUG_MODES-1){
+			debug.mode=0;
 		}
 		break;
 	case SDLK_TAB:
@@ -302,7 +302,7 @@ int process_events(SDL_Window* screen)
 			y_pos+=sin_deg(y_rot)*speed/fps;
 			z_pos-=sin_deg(x_rot)*sin_deg(y_rot-90)*speed/fps;
 			SDL_WarpMouseInWindow(screen,WD2,HD2);
-			if (debug==0){
+			if (debug.mode==0){
 				y_pos=clamp(y_pos,get_heightmap_height(x_pos, z_pos)+0.1f, 10000000.0f);
 			}
 		}

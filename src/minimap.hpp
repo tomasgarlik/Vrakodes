@@ -171,7 +171,7 @@ void draw_minimap_surf(){
 
         minimap_draw_line(x0, y0, x1, y1, 255, 0, 0);
     }
-    if (debug!=0){
+    if (debug.mode!=0){
         for (auto&fjdk:major_road_points){
             minimap_draw_circle(fjdk.y*scale, fjdk.x*scale, 3, 50,50,255,true);
         }

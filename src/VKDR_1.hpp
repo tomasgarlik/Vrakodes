@@ -588,7 +588,7 @@ void VKDR1_render()
     glEnable(GL_LIGHTING);
 
     glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, metal_specular);
-    if (debug == 0 || debug==1) {
+    if (debug.mode== 0 || debug.mode==1) {
         glColor4f(1.0f,1.0f,1.0f,1.0f);
         log("   update car vbo");
         log("   rend car");
@@ -609,7 +609,7 @@ void VKDR1_render()
 
 
 	glColor3f(0.0f,0.0f,0.0f);
-    if (debug!=0){
+    if (debug.mode==0){
         log("   debug");
         glPushAttrib(GL_ALL_ATTRIB_BITS);
         
@@ -619,7 +619,7 @@ void VKDR1_render()
         glEnable(GL_COLOR_MATERIAL);         // Aby barva fungovala
         glColor3f(0.0f, 0.0f, 0.0f);        // Tvoje barva
         glEnable(GL_LIGHTING);
-        if (debug==3){
+        if (debug.mode==3){
             for (int i=0;i<voxels.size();i++){
                 __vkdr1_rend_cube(voxels[i],voxel_size);
             }
@@ -658,7 +658,7 @@ void VKDR1_render()
         // }
         log("coliision faces");
         // now wthe collision faces
-        if (debug!=3){
+        if (debug.mode==3){
             glBegin(GL_TRIANGLES);
             glColor3f(0.2f, 0.8f, 0.2f);
             for (int meh=0;meh<cars.size();meh++){
@@ -693,7 +693,7 @@ void VKDR1_render()
             }
             glDisable(GL_LIGHTING);
         }
-        if (debug==4){
+        if (debug.mode==4){
             for (int meh=0;meh<cars.size();meh++){
                 __vkdr1_debug_draw_tetra(cars[meh]);
             }

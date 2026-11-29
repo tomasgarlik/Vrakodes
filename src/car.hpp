@@ -396,8 +396,8 @@ void load_car_mesh(cardata& car) {
     int v_counter = 0;
     int f_counter = 0;
 
-    char files[CAR_MESH_GROUPS][256];
-    for (int g = 0; g < CAR_MESH_GROUPS; g++)
+    char files[MAX_GROUPS][256];
+    for (int g = 0; g < MAX_GROUPS; g++)
         snprintf(files[g], sizeof(files[g]), "assets/cars/%s/mesh_g%d.obj", car_name.c_str(), g + 1);
 
     char path[256];
@@ -426,7 +426,7 @@ void load_car_mesh(cardata& car) {
     car.normal = load_texture_PNG(path);
     if (!car.normal) { car.normal = texture; }
 
-    for (int brnchv = 0; brnchv < CAR_MESH_GROUPS; brnchv++) {
+    for (int brnchv = 0; brnchv < MAX_GROUPS; brnchv++) {
         if (brnchv == 2) { continue; }
 
         std::vector<ObjVertex> temp_vertices;
@@ -778,7 +778,7 @@ void change_driving_car_vars(){
     return;
 }
 void calculate_car_deformation_1(cardata& car) {
-    for (j=0;j<CAR_MESH_GROUPS;j++){
+    for (j=0;j<MAX_GROUPS;j++){
         for (int i = 0; i < car.vertices_count; i++) {
             car_vertex &vv = car.vertices[i];
             if (vv.group==j){
@@ -1088,7 +1088,7 @@ void discoverVehicles() {
     printf("[discover vehicles] Vektor car_names úspěšně naplněn (%d prvků).\n", number_of_vehicles);
 }
 void calculate_car_deformation_2(cardata& car) {
-    for (int j=0; j<CAR_MESH_GROUPS; j++) {
+    for (int j=0; j<MAX_GROUPS; j++) {
         for (int i = 0; i < car.vertices_count; i++) {
             car_vertex &vv = car.vertices[i];
             if (vv.group == j) {

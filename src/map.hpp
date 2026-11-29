@@ -2220,7 +2220,7 @@ void gen_chunk(int cz, int cx){
     chunk* c = chunks[cz][cx];
 }
 void find_closest_roadpoint() {
-    if (debug == 0) {
+    if (debug.mode == 0) {
         closest_roadpoint_dist = -1.0f;
         closest_roadpoint = -1;
         return;

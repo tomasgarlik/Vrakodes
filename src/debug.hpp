@@ -35,6 +35,85 @@ void debug_draw_triangle(Vec3 v1, Vec3 v2, Vec3 v3) {
     debug_data.push_back({DEBUG_MESH, {v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z}});
 }
 
+float debug_joint_force(const cardata& car, int joint_index) {
+    if (joint_index >= car.active_joints_count) return 0.0f;
+
+    const joint_core& joint = car.joints_core[joint_index];
+    const joint_extra& extra = car.joints_extra[joint_index];
+    if (joint.p1 >= car.points_count || joint.p2 >= car.points_count) return 0.0f;
+
+    const point& a = car.points[joint.p1];
+    const point& b = car.points[joint.p2];
+    const float dx = b.x - a.x;
+    const float dy = b.y - a.y;
+    const float dz = b.z - a.z;
+    const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (distance < 1e-6f) return 0.0f;
+    if (extra.attribute == ATTRIBUTE_ICJ &&
+        !(distance < joint.rest_len - joint.rest_len * extra.elastic_margin)) {
+        return 0.0f;
+    }
+
+    const float relative_velocity =
+        ((b.vx - a.vx) * dx + (b.vy - a.vy) * dy + (b.vz - a.vz) * dz) / distance;
+    const float spring_force = joint.stiffness * (distance - joint.rest_len) * 20000.0f;
+    const float damping_force = joint.damping * 300.0f * relative_velocity;
+    const float force_limit = fabsf(car.force_clamp);
+    const float force = fmaxf(-force_limit, fminf(spring_force + damping_force, force_limit));
+    return fabsf(force);
+}
+
+float debug_joint_value(const cardata& car, int joint_index) {
+    const float force = debug_joint_force(car, joint_index);
+    if (debug.mode != DEBUG_JOINT_FORCE_PER_STIFFNESS) return force;
+
+    const float stiffness = fabsf(car.joints_core[joint_index].stiffness);
+    return stiffness > 0.0f ? force / stiffness : 0.0f;
+}
+
+void draw_force_debug_joints() {
+    float max_value = 0.0f;
+    for (const cardata& car : cars) {
+        for (int joint_index = 0; joint_index < car.active_joints_count; joint_index++) {
+            if (debug.hide_group[car.joints_extra[joint_index].group]){continue;}
+            max_value = fmaxf(max_value, debug_joint_value(car, joint_index));
+        }
+    }
+
+    for (const cardata& car : cars) {
+        for (int joint_index = 0; joint_index < car.joints_count; joint_index++) {
+            const joint_core& joint = car.joints_core[joint_index];
+            const joint_extra& joint_e = car.joints_extra[joint_index];
+            if (joint.p1 >= car.points_count || joint.p2 >= car.points_count || debug.hide_group[joint_e.group]) continue;
+
+            const float value = debug_joint_value(car, joint_index);
+            const float normalized_force = max_value > 0.0f ? value / max_value : 0.0f;
+            float r, g, b;
+            if (normalized_force < 1.0f / 3.0f) {
+                r = 0.0f;
+                g = normalized_force * 3.0f;
+                b = 1.0f;
+            } else if (normalized_force < 2.0f / 3.0f) {
+                const float t = normalized_force * 3.0f - 1.0f;
+                r = t;
+                g = 1.0f;
+                b = 1.0f - t;
+            } else {
+                r = 1.0f;
+                g = 1.0f - (normalized_force * 3.0f - 2.0f);
+                b = 0.0f;
+            }
+
+            debug_set_color(r, g, b);
+            debug_draw_line(
+                {car.points[joint.p1].x, car.points[joint.p1].y, car.points[joint.p1].z},
+                {car.points[joint.p2].x, car.points[joint.p2].y, car.points[joint.p2].z},
+                debug.joint_rendered_thickness
+            );
+        }
+    }
+}
+
 void debug_draw_road_mesh() {
     if (road_debug_triangles.empty() && road_debug_segments.empty()) return;
 
@@ -68,8 +147,12 @@ void debug_draw_road_mesh() {
 }
 
 void draw_car_debug() {
-    if (debug == 0) return;
-    if (debug == 6){
+    if (debug.mode== 0) return;
+    if (debug.mode== DEBUG_JOINT_FORCE || debug.mode== DEBUG_JOINT_FORCE_PER_STIFFNESS) {
+        draw_force_debug_joints();
+        return;
+    }
+    if (debug.mode== 6){
         debug_draw_road_mesh();
     }
     for (auto& chal:chaloupky){
@@ -82,7 +165,7 @@ void draw_car_debug() {
         // debug_data.push_back({DEBUG_SPHERE, {chal.y, 50.0f, chal.x, 50.0f}});
         debug_draw_cylinder({chal.y, 0.0f, chal.x}, {chal.y, 3000.0f, chal.x}, 15.0f);
     }
-    if (debug==5){
+    if (debug.mode==5){
         debug_set_color(1.0f, 0.0f, 0.0f);
 int chunks_drawn = 10;
 float chunk_sz = CHUNK_SIZE; // Nebo CHUNK_SIZE
@@ -131,7 +214,7 @@ for (int i = start_x; i < end_x; i += (int)chunk_sz) {
     }
 }
     }
-    if (debug!=3){
+    if (debug.mode!=3){
         // Nastavíme barvu pro kolizní boxy (např. červená, ať je to dobře vidět)
         debug_set_color(0.0f, 1.0f, 0.0f);
 
@@ -228,6 +311,7 @@ for (int i = start_x; i < end_x; i += (int)chunk_sz) {
         // --- joints ---
         for (int ii = 0; ii < cars[meh].joints_count; ii++) {
             float r,g,b;
+            if (debug.hide_group[cars[meh].joints_extra[ii].group]){continue;}
             if      (cars[meh].joints_extra[ii].group==0){r=0.0f;g=0.0f;b=0.4f;}
             else if (cars[meh].joints_extra[ii].group==1){r=0.8f;g=0.7f;b=0.0f;}
             else if (cars[meh].joints_extra[ii].group==2){r=0.3f;g=0.0f;b=0.3f;}
@@ -246,11 +330,11 @@ for (int i = start_x; i < end_x; i += (int)chunk_sz) {
                 cars[meh].points[cars[meh].joints_core[ii].p2].x,
                 cars[meh].points[cars[meh].joints_core[ii].p2].y,
                 cars[meh].points[cars[meh].joints_core[ii].p2].z,
-                0.01f
+                debug.joint_rendered_thickness
             }});
         }
 
-        if (debug != 3) {
+        if (debug.mode!= 3) {
             debug_set_color(1.0f, 0.0f, 0.0f);
             // 1. Spočítáme surový vektor pohybu (rozdíl pozic)
 float dx = cars[meh].pos_x - cars[meh].oldx;
@@ -314,8 +398,8 @@ debug_draw_line({cars[meh].pos_x, cars[meh].pos_y, cars[meh].pos_z},
             }
         }
 
-        // --- tetrahedra (debug==4) ---
-        if (debug == 4) {
+        // --- tetrahedra (debug.mode==4) ---
+        if (debug.mode== 4) {
             debug_data.push_back({DEBUG_COLOR, {0.8f,0.3f,0.3f}});
             for (int t = 0; t < cars[meh].tetrahedra_count; t++) {
                 tetrahedron& tet = cars[meh].tetrahedra[t];

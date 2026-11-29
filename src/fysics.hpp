@@ -920,27 +920,28 @@ void step_simulation(float dt, bool only_one_step=false) {
             }
         }
     }
+    if (simulation_steps!=0){
+        for (int hovno=0;hovno<cars.size();hovno++){
+            cardata& carr=cars[hovno];
+            carr.pos_x = 0.0f;
+            carr.pos_y = 0.0f;
+            carr.pos_z = 0.0f;
+            for (int i = 0; i < carr.points_count; i++) {
+                point &p = carr.points[i];
+                carr.pos_x += p.x;
+                carr.pos_y += p.y;
+                carr.pos_z += p.z;
+            }
+            carr.pos_x /= (float)std::max(1, carr.points_count);
+            carr.pos_y /= (float)std::max(1, carr.points_count);
+            carr.pos_z /= (float)std::max(1, carr.points_count);
 
-    for (int hovno=0;hovno<cars.size();hovno++){
-        cardata& carr=cars[hovno];
-        carr.pos_x = 0.0f;
-        carr.pos_y = 0.0f;
-        carr.pos_z = 0.0f;
-        for (int i = 0; i < carr.points_count; i++) {
-            point &p = carr.points[i];
-            carr.pos_x += p.x;
-            carr.pos_y += p.y;
-            carr.pos_z += p.z;
+            float dx = carr.pos_x - carr.oldx;
+            float dy = carr.pos_y - carr.oldy;
+            float dz = carr.pos_z - carr.oldz;
+            float distance = sqrtf(dx*dx + dy*dy + dz*dz);
+            carr.velocity = (distance / (step_dt*simulation_steps*collision_skip_rate)) * 3.6f;
         }
-        carr.pos_x /= (float)std::max(1, carr.points_count);
-        carr.pos_y /= (float)std::max(1, carr.points_count);
-        carr.pos_z /= (float)std::max(1, carr.points_count);
-
-        float dx = carr.pos_x - carr.oldx;
-        float dy = carr.pos_y - carr.oldy;
-        float dz = carr.pos_z - carr.oldz;
-        float distance = sqrtf(dx*dx + dy*dy + dz*dz);
-        carr.velocity = (distance / (step_dt*simulation_steps*collision_skip_rate)) * 3.6f;
     }
 
 }

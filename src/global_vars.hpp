@@ -99,7 +99,6 @@ float smooth_x_rot=0.0f;
 float smooth_y_rot=0.0f;
 collision_box collision_boxes[MAX_COLLISION_BOXES];
 int collision_boxes_len=0;
-int debug=0;
 bool paused=false;
 bool nextframe=false;
 int menu_type=1;
@@ -235,6 +234,14 @@ bool pause_zaloha=false;
 std::vector<debug_obj> debug_data;
 std::vector<RoadDebugTriangle> road_debug_triangles;
 std::vector<RoadDebugSegment> road_debug_segments;
+struct debuginfostruct {
+    bool hide_group[MAX_GROUPS]={};
+    int mode=0;
+    float joint_rendered_thickness=0.01;
+    // std::vector<std:
+};
+debuginfostruct debug;
+
 bool escape=false;
 int last_menu_type=MENU_TYPE_INTRO;
 float lod_factor=2.0f;

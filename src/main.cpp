@@ -554,7 +554,7 @@ y_pos = cars[driving_car].pos_y
 				frames_from_reload=-1;
 			}
 		}
-		voxel_debug=(debug==3);
+		voxel_debug=(debug.mode==3);
 		process_times[6] = SDL_GetTicks64() - last_t;
 		last_t = SDL_GetTicks64();
 		framelenght = SDL_GetTicks64() - timestart;

@@ -520,9 +520,6 @@ y_pos = cars[driving_car].pos_y
 		process_times[4] = SDL_GetTicks64() - last_t;
 		last_t = SDL_GetTicks64();
 		//draw_hud(data_on_screen);
-		if (frames_from_reload!=-1){
-			fps=last_fps;
-		}
 		log("simulation");
 		if (!paused && menu_type==0){
 			if (slomo){
@@ -546,13 +543,6 @@ y_pos = cars[driving_car].pos_y
 			update_static_objects();
 			last_x_pos=x_pos;
 			last_z_pos=z_pos;
-		}
-		if (frames_from_reload!=-1){
-			if (frames_from_reload<10){
-				frames_from_reload++;
-			} else {
-				frames_from_reload=-1;
-			}
 		}
 		voxel_debug=(debug.mode==3);
 		process_times[6] = SDL_GetTicks64() - last_t;

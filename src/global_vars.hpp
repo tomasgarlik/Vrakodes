@@ -193,7 +193,6 @@ float chaloupka_z=0.0f;
 float chaloupka_y=0.0f;
 std::vector<mesh> static_objects;
 float rerender_interval=0.1;
-int frames_from_reload=-1;
 float last_fps=50.0f;
 std::vector<Vec2> chaloupky;
 bool slomo=false;

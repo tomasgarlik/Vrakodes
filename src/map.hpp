@@ -717,7 +717,6 @@ void rend_map_other(){
 }
 void update_static_objects(){
     printf("updating static buffers\n");
-    frames_from_reload=0;
     last_fps=fps;
     static_objects.clear();
     rend_map_terrain();

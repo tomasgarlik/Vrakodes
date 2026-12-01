@@ -157,9 +157,9 @@ struct wheel {
     float rayArcAngle       = 120.0f;     // [stupně] jak široký vějíř paprsků míří k zemi (120° = od -60° dopředu po +60° dozadu)
 
     // Napojení na uzly tvého softbody auta
-    int   nodeHub1          = 12;         // index 1. uzlu na ose kola (jedna strana náboje/těhlice)
-    int   nodeHub2          = 13;         // index 2. uzlu na ose kola (druhá strana náboje/těhlice)
-    int   nodeHubTop        = 14;         // index horního uzlu nad kolem (jen aby kód poznal, kde má auto podběh a kde je zem)
+    int   p1          = 12;         // index 1. uzlu na ose kola (jedna strana náboje/těhlice)
+    int   p2          = 13;         // index 2. uzlu na ose kola (druhá strana náboje/těhlice)
+    int   pTop        = 14;         // index horního uzlu nad kolem (jen aby kód poznal, kde má auto podběh a kde je zem)
 
 
     // =========================================================================
@@ -206,7 +206,7 @@ typedef struct {
 	joint_extra joints_extra[MAX_PARTS];
 	face col_faces[MAX_PARTS];
 	ball balls[MAX_PARTS];
-	std::vector<vehicle_object_record> vehicle_objects;
+	std::vector<vehicle_object> vehicle_objects;
 	car_vertex vertices[CAR_MAX_VERTICES];
 	face faces[CAR_MAX_POLY];
 	wheel wheels[MAX_WHEELS];
@@ -424,4 +424,12 @@ struct FlatCandidate {
 struct RoadTask {
     Vec3 start;
     Vec3 end;
+};
+struct OBBHit {
+    bool  hit       = false;
+    Vec3  surfPoint = {0.0f, 0.0f, 0.0f}; // bod na povrchu boxu ve World Space
+    Vec3  normal    = {0.0f, 1.0f, 0.0f}; // normála stěny ve World Space
+    int   hitAxis   = 1;                    // 0 = lokální X, 1 = lokální Y (strop/podlaha), 2 = lokální Z
+    float friction  = 0.0f;                 // b.friction z boxu
+    const collision_box* box = nullptr;     // odkaz na trefený box (pro resolve)
 };

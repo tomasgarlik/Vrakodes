@@ -38,3 +38,5 @@ float gen_mountains_pixel(int,int,bool);
 inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_size);
 void add_stopsign(float x, float y, float z, float roty);
 void find_closest_roadpoint();
+inline OBBHit query_OBB_collision(float px, float py, float pz, float x_shift, float z_shift);
+void simulate_wheels(cardata& car, float dt)

@@ -13,6 +13,8 @@
 #include <sstream>
 #include <unordered_map>
 #include <functional>
+#include "json.hpp"
+#include "vehicle_objects_json.hpp"
 #include "sdl_includes.h"
 #include "opengl_include.h"
 #include "imgui/imgui.h"

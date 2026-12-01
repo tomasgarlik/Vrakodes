@@ -136,75 +136,9 @@ int load_car_tetrahedra(cardata& car, const char* filename) {
 #include <stdio.h>
 #include <string.h>
 #include <locale.h> // Nutné pro tečku v číslech
+#include <fstream>
 
-void load_car_properties(cardata& car, FILE *f) {
-    // KLÍČOVÉ: Přinutíme C, aby četlo tečku (.) jako desetinný oddělovač
-    // Bez tohoto řádku sscanf na českém systému u "300.0" selže.
-    setlocale(LC_NUMERIC, "C");
-
-    char line[512];
-    char *data;
-
-    printf("--- START LOADING CAR PROPERTIES ---\n");
-
-    while (fgets(line, sizeof(line), f)) {
-        if (vehicle_objects_json::is_objects_array_key_line(line)) break;
-
-        // Najdeme dvojtečku, která odděluje název od hodnoty
-        data = strchr(line, ':');
-        if (!data) continue; 
-
-        // data+1 ukazuje na všechno, co je za dvojtečkou
-        char *val = data + 1;
-
-        if (strstr(line, "\"engine_power\"")) {
-            if (sscanf(val, " %f", &car.engine_power) != 1) 
-                printf("[ERROR] engine_power selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"steering_type\"")) {
-            if (sscanf(val, " %d", &car.steering_type) != 1) 
-                printf("[ERROR] steering_type selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"max_steer\"")) {
-            if (sscanf(val, " %f", &car.max_steer) != 1) 
-                printf("[ERROR] max_steer selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"steer_speed\"")) {
-            if (sscanf(val, " %f", &car.steer_speed) != 1) 
-                printf("[ERROR] steer_speed selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"deformation_system\"")) {
-            if (sscanf(val, " %d", &car.deformation_system) != 1) 
-                printf("[ERROR] deformation_system selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"sound_divider\"")) {
-            if (sscanf(val, " %f", &car.sound_divider) != 1) 
-                printf("[ERROR] sound_divider selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"spawn_type\"")) {
-            if (sscanf(val, " %d", &car.spawn_type) != 1) 
-                printf("[ERROR] spawn_type selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"view_3rd\"")) {
-            if (sscanf(val, " [%f,%f]", &car.v3rd.x, &car.v3rd.y) != 2) 
-                printf("[ERROR] view_3rd selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"view_cab\"")) {
-            if (sscanf(val, " [%f,%f,%f]", &car.vcab.x, &car.vcab.y, &car.vcab.z) != 3) 
-                printf("[ERROR] view_cab selhal na radku: %s", line);
-        }
-        else if (strstr(line, "\"force_clamp\"")) {
-            if (sscanf(val, " %f", &car.force_clamp) != 1) 
-                printf("[ERROR] force_clamp selhal na radku: %s", line);
-        }
-    }
-    rewind(f);
-    printf("--- LOADING FINISHED ---\n");
-    
-    // Pro kontrolu si vypíšeme, co jsme reálně načetli do paměti:
-    printf("DEBUG: Power: %f, Steer: %f, Speed: %f\n", 
-            car.engine_power, car.max_steer, car.steer_speed);
-}
+using json = nlohmann::json;
 void group_icj_joints(cardata& c) {
     int icj_idx = 0;
 
@@ -226,165 +160,236 @@ void group_icj_joints(cardata& c) {
 
     c.icj_count = icj_idx;
 }
-void load_car(cardata& car){
-    printf("loading car: %s\n", car_name.c_str());
-    char path[256];
-    sprintf(path,"assets/cars/%s/vehicle.json", car_name.c_str());
-    const std::string vehicle_json_path = path;
-    FILE* f = fopen(path, "r");
-    if (!f) return;
-    sprintf(path,"assets/cars/%s/vehicle.tet", car_name.c_str());
-    load_car_tetrahedra(car, path);
-    load_car_properties(car, f);
-    int points_count = 0;
-    int joints_count = 0;
-    int faces_count = 0;
-    int balls_count = 0;
-    char line[512];
-    car.vehicle_objects.clear();
 
-    while (fgets(line, sizeof(line), f)) {
-        if (vehicle_objects_json::is_objects_array_key_line(line)) break;
+#include <cmath>
+#include <algorithm>
 
-        // if (strstr(line, "\"engine_power\"")) {
-        //     sscanf(line, " \"engine_power\": %f,", &engine_power);
-        // }
-        // if (strstr(line, "\"steering_type\"")) {
-        //     sscanf(line, " \"steering_type\": %d,", &car.steering_type);
-        // }
-        // if (strstr(line, "\"max_steer\"")) {
-        //     sscanf(line, " \"max_steer\": %f,", &car.max_steer);
-        // }
-        // if (strstr(line, "\"steer_speed\"")) {
-        //     sscanf(line, " \"steer_speed\": %f,", &car.steer_speed);
-        // }
-        // if (strstr(line, "\"deformation_system\"")) {
-        //     sscanf(line, " \"deformation_system\": %d,", &car.deformation_system);
-        // }
-        // if (strstr(line, "\"sound_divider\"")) {
-        //     sscanf(line, " \"sound_divider\": %f,", &car.sound_divider);
-        // }
-        // if (strstr(line, "\"spawn_type\"")) {
-        //     sscanf(line, " \"spawn_type\": %d,", &car.spawn_type);
-        // }
-        // if (strstr(line, "\"view_3rd\"")) {
-        //     sscanf(line, " \"view_3rd\": [%f,%f],", &car.v3rd.x, &car.v3rd.y);
-        // }
-        // if (strstr(line, "\"view_cab\"")) {
-        //     sscanf(line, " \"view_cab\": [%f,%f,%f],", &car.vcab.x, &car.vcab.y, &car.vcab.z);
-        // }
-        // if (strstr(line, "\"force_clamp\"")) {
-        //     sscanf(line, " \"force_clamp\": %f", &car.force_clamp);
-        // }
-        
-        // ---- POINT ----
-        if (strstr(line, "\"x\"")) {
-            point p;
-
-            sscanf(line,
-                " {\"x\":%f,\"y\":%f,\"z\":%f,\"mass\":%f,\"attribute\":%d,\"group\":%d,\"friction\":%f,\"collide\":%d}",
-                &p.x, &p.y, &p.z, &p.mass, &p.attribute, &p.group, &p.friction, &p.collide
-            );
-            car.points[points_count++] = p;
+void init_wheel(cardata& car) {
+    for (int i=0;i<car.wheels_count;i++){
+        wheel& w=car.wheels[i];
+        // Bezpečnostní kontrola indexů, ať nespadneš mimo pole
+        if (w.p1 < 0 || w.p1 >= car.points_count ||
+            w.p2 < 0 || w.p2 >= car.points_count ||
+            w.pTop < 0 || w.pTop >= car.points_count) {
+            printf("[ERROR] Neplatne indexy uzlu kola (p1=%d, p2=%d, pTop=%d)\n", w.p1, w.p2, w.pTop);
+            return;
         }
 
-        // ---- JOINT ----
-        // ---- JOINT ----
-        if (strstr(line, "\"p1\"") && strstr(line, "\"p2\"") && strstr(line, "\"stiffness\"")) {
+        point& pt1   = car.points[w.p1];
+        point& pt2   = car.points[w.p2];
+        point& ptTop = car.points[w.pTop];
+
+        // 1. Šířka a klidová délka osy mezi p1 a p2
+        float dx = pt2.x - pt1.x;
+        float dy = pt2.y - pt1.y;
+        float dz = pt2.z - pt1.z;
+        float len = std::sqrt(dx * dx + dy * dy + dz * dz);
+
+        w.restHubLength = (len > 1e-4f) ? len : 0.24f;
+        w.width         = w.restHubLength;
+
+        // 2. Moment setrvačnosti plného válce: I = 0.5 * m * r^2
+        w.inertia = 0.5f * w.mass * w.radius * w.radius;
+        if (w.inertia < 0.05f) w.inertia = 0.05f;
+
+        // 3. Převod poměrného tlumení (0..1) na fyzikální [N*s/m]: c = 2 * zeta * sqrt(k * m)
+        float effStiffness = w.tireStiffness * (w.pressure / std::max(w.refPressure, 1.0f));
+        w.tireDampingAbs = 2.0f * w.damping * std::sqrt(std::max(effStiffness, 1000.0f) * w.mass);
+
+        // 4. Rozdělení hmotnosti kola do 3 uzlů těhlice (neodpružená hmotnost)
+        float massPerNode = w.mass / 3.0f;
+        pt1.mass   += massPerNode;
+        pt2.mass   += massPerNode;
+        ptTop.mass += massPerNode;
+
+        // Vynulování živého stavu
+        w.angularVelocity = 0.0f;
+        w.rotationAngle   = 0.0f;
+        w.brakeTorque     = 0.0f;
+        w.activeContacts  = 0;
+        w.currentLoad     = 0.0f;
+        w.slipRatio       = 0.0f;
+        w.slipAngle       = 0.0f;
+        w.onRim           = false;
+    }
+}
+void load_car(cardata& car) {
+    printf("loading car: %s\n", car_name.c_str());
+
+    const std::string vehicle_json_path = "assets/cars/" + car_name + "/vehicle.json";
+    const std::string vehicle_tet_path  = "assets/cars/" + car_name + "/vehicle.tet";
+
+    std::ifstream f(vehicle_json_path);
+    if (!f.is_open()) {
+        fprintf(stderr, "[ERROR] Nelze otevrit %s\n", vehicle_json_path.c_str());
+        return;
+    }
+
+    json j;
+    try {
+        f >> j;
+    } catch (const json::parse_error& e) {
+        fprintf(stderr, "[ERROR] Chyba syntaxe v %s: %s\n", vehicle_json_path.c_str(), e.what());
+        return;
+    }
+
+    load_car_tetrahedra(car, vehicle_tet_path.c_str());
+
+    // ---- CAR PROPERTIES (přímo v load_car) ----
+    const json& props = (j.contains("properties") && j["properties"].is_object()) ? j["properties"] : j;
+
+    car.engine_power       = props.value("engine_power",       0.0f);
+    car.steering_type      = props.value("steering_type",      0);
+    car.max_steer          = props.value("max_steer",          0.0f);
+    car.steer_speed        = props.value("steer_speed",        0.0f);
+    car.deformation_system = props.value("deformation_system", 0);
+    car.sound_divider      = props.value("sound_divider",      1.0f);
+    car.spawn_type         = props.value("spawn_type",         0);
+    car.force_clamp        = props.value("force_clamp",        0.0f);
+
+    if (props.contains("view_3rd") && props["view_3rd"].is_array() && props["view_3rd"].size() >= 2) {
+        car.v3rd.x = props["view_3rd"][0].get<float>();
+        car.v3rd.y = props["view_3rd"][1].get<float>();
+    }
+
+    if (props.contains("view_cab") && props["view_cab"].is_array() && props["view_cab"].size() >= 3) {
+        car.vcab.x = props["view_cab"][0].get<float>();
+        car.vcab.y = props["view_cab"][1].get<float>();
+        car.vcab.z = props["view_cab"][2].get<float>();
+    }
+
+    // ---- POINTS ----
+    int points_count = 0;
+    if (j.contains("points") && j["points"].is_array()) {
+        for (const auto& item : j["points"]) {
+            point p = {};
+            p.x         = item.value("x", 0.0f);
+            p.y         = item.value("y", 0.0f);
+            p.z         = item.value("z", 0.0f);
+            p.mass      = item.value("mass", 1.0f);
+            p.attribute = item.value("attribute", 0);
+            p.group     = item.value("group", 0);
+            p.friction  = item.value("friction", 0.0f);
+            p.collide   = item.value("collide", 1);
+            car.points[points_count++] = p;
+        }
+    }
+
+    // ---- JOINTS ----
+    int joints_count = 0;
+    if (j.contains("joints") && j["joints"].is_array()) {
+        for (const auto& item : j["joints"]) {
             joint_core jc = {};
             joint_extra je = {};
-            int p1, p2, group, attribute, snap;
 
-            sscanf(line,
-                " {\"p1\":%d,\"p2\":%d,\"group\":%d,"
-                "\"stiffness\":%f,\"damping\":%f,"
-                "\"elastic_margin\":%f,\"attribute\":%d,\"snap\":%d}",
-                &p1,
-                &p2,
-                &group,
-                &jc.stiffness,
-                &jc.damping,
-                &je.elastic_margin,
-                &attribute,
-                &je.snap
-            );
+            jc.p1             = (uint16_t)item.value("p1", 0);
+            jc.p2             = (uint16_t)item.value("p2", 0);
+            jc.stiffness      = item.value("stiffness", 0.0f);
+            jc.damping        = item.value("damping", 0.0f);
 
-            jc.p1 = (uint16_t)p1;
-            jc.p2 = (uint16_t)p2;
-            je.group = (uint8_t)group;
-            je.attribute = (uint8_t)attribute;
+            je.group          = (uint8_t)item.value("group", 0);
+            je.attribute      = (uint8_t)item.value("attribute", 0);
+            je.elastic_margin = item.value("elastic_margin", 0.0f);
+            je.snap           = item.value("snap", 0);
 
-            car.joints_core[joints_count] = jc;
+            car.joints_core[joints_count]  = jc;
             car.joints_extra[joints_count] = je;
             joints_count++;
         }
+    }
 
-        // ---- FACE ----
-        if (strstr(line, "\"p1\"") && strstr(line, "\"p2\"") && strstr(line, "\"p3\"")) {
-            // Tohle je face (má p1, p2, p3)
-            face fce;
+    // ---- FACES ----
+    int faces_count = 0;
+    if (j.contains("faces") && j["faces"].is_array()) {
+        for (const auto& item : j["faces"]) {
+            if (!item.value("exists", true)) continue;
 
-            sscanf(line,
-                " {\"p1\":%d,\"p2\":%d,\"p3\":%d,\"exists\":true}",
-                &fce.vertices[0],
-                &fce.vertices[1],
-                &fce.vertices[2]
-            );
-            fce.group=0;
+            face fce = {};
+            fce.vertices[0] = item.value("p1", 0);
+            fce.vertices[1] = item.value("p2", 0);
+            fce.vertices[2] = item.value("p3", 0);
+            fce.group       = 0;
             car.col_faces[faces_count++] = fce;
         }
-        if (strstr(line, "\"radius\"")) {
-            ball b;
+    }
 
-            sscanf(line,
-                " {\"p\":%d,\"radius\":%f,\"target\":%d,\"exists\":true}",
-                &b.p,
-                &b.radius,
-                &b.target
-            );
+    // ---- BALLS ----
+    int balls_count = 0;
+    if (j.contains("balls") && j["balls"].is_array()) {
+        for (const auto& item : j["balls"]) {
+            if (!item.value("exists", true)) continue;
 
+            ball b = {};
+            b.p      = item.value("p", 0);
+            b.radius = item.value("radius", 0.0f);
+            b.target = item.value("target", 0);
             car.balls[balls_count++] = b;
         }
     }
-	car.points_count=points_count;
-	car.joints_count=joints_count;
-    car.active_joints_count=joints_count;
+
+    car.points_count        = points_count;
+    car.joints_count        = joints_count;
+    car.active_joints_count = joints_count;
     group_icj_joints(car);
-	car.balls_count=balls_count;
-	car.col_faces_count=faces_count;
-	std::string objects_error;
-	if (!vehicle_objects_json::load_file(vehicle_json_path, car.vehicle_objects, objects_error)) {
-	    fprintf(stderr, "Failed to load vehicle objects from %s: %s\n",
-	            vehicle_json_path.c_str(), objects_error.c_str());
-	}
-    car.wheels_count=0;
+    car.balls_count         = balls_count;
+    car.col_faces_count     = faces_count;
+
+    // ---- VEHICLE OBJECTS (z už otevřeného JSONu) ----
+    car.vehicle_objects.clear();
+    std::string objects_error;
+    if (!vehicle_objects_json::parse_from_json(j, car.vehicle_objects, objects_error)) {
+        fprintf(stderr, "Failed to load vehicle objects from %s: %s\n",
+                vehicle_json_path.c_str(), objects_error.c_str());
+    }
+
+
     for (auto& o:car.vehicle_objects){
         if (o.type=="wheel"){
             wheel& w=car.wheels[car.wheels_count];
-            vehicle_objects_json::get_int(o, "nodeHub1", w.nodeHub1);
+            w.radius = o.getfloat("radius", w.radius);
+            w.rimRadius = o.getfloat("rimRadius", w.rimRadius);
+            w.mass = o.getfloat("mass", w.mass);
+            w.pressure = o.getfloat("pressure", w.pressure);
+            w.refPressure = o.getfloat("refPressure", w.refPressure);
+            w.tireStiffness = o.getfloat("tireStiffness", w.tireStiffness);
+            w.damping = o.getfloat("damping", w.damping);
+            w.rimStiffness = o.getfloat("rimStiffness", w.rimStiffness);
+            w.rimDamping = o.getfloat("rimDamping", w.rimDamping);
+            w.gripMu = o.getfloat("gripMu", w.gripMu);
+            w.rimGripMu = o.getfloat("rimGripMu", w.rimGripMu);
+            w.pacejkaB = o.getfloat("pacejkaB", w.pacejkaB);
+            w.pacejkaC = o.getfloat("pacejkaC", w.pacejkaC);
+            w.loadSensitivity = o.getfloat("loadSensitivity", w.loadSensitivity);
+            w.rollingResistance = o.getfloat("rollingResistance", w.rollingResistance);
+            w.rayCount = o.getint("rayCount", w.rayCount);
+            w.rayArcAngle = o.getfloat("rayArcAngle", w.rayArcAngle);
+            w.p1=o.getint("p1", w.p1);
+            w.p2 = o.getint("p2", w.p2);
+            w.pTop = o.getint("pTop", w.pTop);
             car.wheels_count++;
-
         }
     }
-    // car.engine_power=engine_power;
-    // car.steer_speed=steer_speed;
-    // car.max_steer=max_steer;
-    engine_power=car.engine_power;
-	steering_type=car.steering_type;
-	max_steer=car.max_steer;
-	steer_speed=car.steer_speed;
-	car.niceni=0.0;
-    niceni=car.niceni;
-    for (i=0;i<car.tetrahedra_count;i++){
-        car.tetrahedra[i].group=car.points[car.tetrahedra[i].idx[0]].group;
+
+    engine_power  = car.engine_power;
+    steering_type = car.steering_type;
+    max_steer     = car.max_steer;
+    steer_speed   = car.steer_speed;
+    car.niceni    = 0.0;
+    niceni        = car.niceni;
+
+    for (int i = 0; i < car.tetrahedra_count; i++) {
+        car.tetrahedra[i].group = car.points[car.tetrahedra[i].idx[0]].group;
     }
-    fclose(f);
+
     printf("[LOAD CAR] engine_power=%f\n", engine_power);
     printf("[LOAD CAR] steering_type=%d\n", steering_type);
     printf("[LOAD CAR] max_steer=%f\n", max_steer);
     printf("[LOAD CAR] steer_speed=%f\n", steer_speed);
-    printf("[LOAD CAR] loaded %d joints, %d points, %d col faces\n", car.joints_count, car.points_count, car.col_faces_count);
+    printf("[LOAD CAR] loaded %d joints, %d points, %d col faces\n",
+           car.joints_count, car.points_count, car.col_faces_count);
 }
+
+
 #include <map>
 #include <utility>
 #include <vector>

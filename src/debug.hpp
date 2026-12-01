@@ -145,7 +145,75 @@ void debug_draw_road_mesh() {
         debug_draw_line(seg.a, seg.b, 0.5f);
     }
 }
+void draw_car_wheels_debug(const cardata& car) {
+    for (int i = 0; i < car.wheels_count; i++) {
+        const wheel& w = car.wheels[i];
+        if (w.p1 < 0 || w.p1 >= car.points_count ||
+            w.p2 < 0 || w.p2 >= car.points_count) continue;
 
+        // 1. VÁLEC CELÉ PNEUMATIKY (podél osy p1 -> p2 o šířce w.width a poloměru w.radius)
+        Vec3 halfWidthVec = {
+            w.axleDir.x * (w.width * 0.5f),
+            w.axleDir.y * (w.width * 0.5f),
+            w.axleDir.z * (w.width * 0.5f)
+        };
+        Vec3 side1 = {w.hubCenter.x - halfWidthVec.x, w.hubCenter.y - halfWidthVec.y, w.hubCenter.z - halfWidthVec.z};
+        Vec3 side2 = {w.hubCenter.x + halfWidthVec.x, w.hubCenter.y + halfWidthVec.y, w.hubCenter.z + halfWidthVec.z};
+
+        if (w.onRim) {
+            debug_set_color(1.0f, 0.4f, 0.0f); // oranžová = proražená guma / jede po ráfku
+        } else {
+            debug_set_color(0.25f, 0.25f, 0.28f); // tmavě šedá pneumatika
+        }
+        debug_draw_cylinder(side1, side2, w.radius);
+
+        // Vnitřní kovový ráfek (o malinko širší, ať nebliká Z-fighting s gumou)
+        Vec3 rimSide1 = {w.hubCenter.x - halfWidthVec.x * 1.02f, w.hubCenter.y - halfWidthVec.y * 1.02f, w.hubCenter.z - halfWidthVec.z * 1.02f};
+        Vec3 rimSide2 = {w.hubCenter.x + halfWidthVec.x * 1.02f, w.hubCenter.y + halfWidthVec.y * 1.02f, w.hubCenter.z + halfWidthVec.z * 1.02f};
+        debug_set_color(0.75f, 0.75f, 0.8f);
+        debug_draw_cylinder(rimSide1, rimSide2, w.rimRadius);
+
+        // 2. SMĚR DOPŘEDU (modrá šipka/čára pro kontrolu orientace p1, p2, pTop)
+        Vec3 fwdEnd = {
+            w.hubCenter.x + w.forwardDir.x * (w.radius * 1.3f),
+            w.hubCenter.y + w.forwardDir.y * (w.radius * 1.3f),
+            w.hubCenter.z + w.forwardDir.z * (w.radius * 1.3f)
+        };
+        debug_set_color(0.1f, 0.5f, 1.0f);
+        debug_draw_line(w.hubCenter, fwdEnd, 0.04f);
+
+        // 3. RAYCAST PAPRSKY VE VĚJÍŘI
+        int count = (w.rayCount < wheel::MAX_RAYS) ? w.rayCount : wheel::MAX_RAYS;
+        for (int r = 0; r < count; r++) {
+            const TireRayHit& hit = w.rayHits[r];
+
+            if (hit.hit) {
+                // Zásah: červená čára od středu po bod dotyku + červená kulička v bodě kontaktu
+                debug_set_color(1.0f, 0.1f, 0.1f);
+                debug_draw_line(w.hubCenter, hit.contactPoint, 0.03f);
+                debug_draw_sphere(hit.contactPoint, 0.035f);
+
+                // Normála povrchu v bodě dotyku (žlutá)
+                Vec3 normEnd = {
+                    hit.contactPoint.x + hit.normal.x * 0.25f,
+                    hit.contactPoint.y + hit.normal.y * 0.25f,
+                    hit.contactPoint.z + hit.normal.z * 0.25f
+                };
+                debug_set_color(1.0f, 1.0f, 0.0f);
+                debug_draw_line(hit.contactPoint, normEnd, 0.02f);
+            } else {
+                // Bez zásahu: zelená čára na plný poloměr kola
+                Vec3 rayEnd = {
+                    w.hubCenter.x + hit.rayDir.x * w.radius,
+                    w.hubCenter.y + hit.rayDir.y * w.radius,
+                    w.hubCenter.z + hit.rayDir.z * w.radius
+                };
+                debug_set_color(0.1f, 0.9f, 0.2f);
+                debug_draw_line(w.hubCenter, rayEnd, 0.02f);
+            }
+        }
+    }
+}
 void draw_car_debug() {
     if (debug.mode== 0) return;
     if (debug.mode== DEBUG_JOINT_FORCE || debug.mode== DEBUG_JOINT_FORCE_PER_STIFFNESS) {
@@ -307,7 +375,7 @@ for (int i = start_x; i < end_x; i += (int)chunk_sz) {
     }
     
     for (int meh = 0; meh < (int)cars.size(); meh++) {
-
+        draw_car_wheels_debug(cars[meh]);
         // --- joints ---
         for (int ii = 0; ii < cars[meh].joints_count; ii++) {
             float r,g,b;

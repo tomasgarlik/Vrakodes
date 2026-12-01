@@ -127,34 +127,9 @@
 
   ],
   "objects": [
-    {
-      "type": "wheel",
-      "properties": {
-          "radius": 0.45,
-          "rimRadius": 0.28,
-          "mass": 18.0,
-
-          "pressure": 32.0,
-          "refPressure": 32.0,
-          "tireStiffness": 180000.0,
-          "damping": 0.8,
-          "rimStiffness": 850000.0,
-          "rimDamping": 4500.0,
-
-          "gripMu": 1.15,
-          "rimGripMu": 0.35,
-          "pacejkaB": 10.0,
-          "pacejkaC": 1.65,
-          "loadSensitivity": 0.05,
-          "rollingResistance": 0.015,
-
-          "rayCount": 8,
-          "rayArcAngle": 120.0,
-
-          "nodeHub1": 12,
-          "nodeHub2": 13,
-          "nodeHubTop": 14
-      }
-    }
+    {"type": "wheel","properties": {"p1":1,"p2":2,"pTop":7}},
+    {"type": "wheel","properties": {"p1":0,"p2":19,"pTop":8}},
+    {"type": "wheel","properties": {"p1":13,"p2":14,"pTop":16}},
+    {"type": "wheel","properties": {"p1":11,"p2":12,"pTop":10}}
   ]
 }

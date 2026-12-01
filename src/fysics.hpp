@@ -144,6 +144,7 @@ static void simulate_car_range(int begin, int end, float dt) {
                 b.vz -= fz / b.mass * dt;
 
             }
+            simulate_wheels(carr, dt);
 
 
             for (int i = 0; i < carr.points_count; i++) {
@@ -168,10 +169,253 @@ static void simulate_car_range(int begin, int end, float dt) {
         }
     }
 }
+static inline Vec3 v_sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+static inline Vec3 v_add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+static inline Vec3 v_mul(Vec3 a, float s){ return {a.x * s, a.y * s, a.z * s}; }
+static inline float v_dot(Vec3 a, Vec3 b){ return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline Vec3 v_cross(Vec3 a, Vec3 b) {
+    return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+}
+static inline Vec3 v_norm(Vec3 v) {
+    float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return (l > 1e-6f) ? Vec3{v.x / l, v.y / l, v.z / l} : Vec3{0.0f, 1.0f, 0.0f};
+}
+bool probe_wheel_point(Vec3 probePos,float x_shift,float z_shift,Vec3& outContactPoint,Vec3& outNormal,float& outSurfaceGrip){
+    bool hit = false;
+    outContactPoint = probePos;
+    outNormal = {0.0f, 1.0f, 0.0f};
+    outSurfaceGrip = 1.0f;
+
+    // 1. Heightmapa
+    float groundY = get_heightmap_height(probePos.x, probePos.z);
+    if (probePos.y <= groundY) {
+        hit = true;
+        outContactPoint = {probePos.x, groundY, probePos.z};
+
+        constexpr float eps = 0.05f;
+        float hL = get_heightmap_height(probePos.x - eps, probePos.z);
+        float hR = get_heightmap_height(probePos.x + eps, probePos.z);
+        float hD = get_heightmap_height(probePos.x, probePos.z - eps);
+        float hU = get_heightmap_height(probePos.x, probePos.z + eps);
+        outNormal = v_norm({hL - hR, 2.0f * eps, hD - hU});
+    }
+
+    // 2. OBB boxy přes sdílenou detekci
+    OBBHit obb = query_OBB_collision(probePos.x, probePos.y, probePos.z, x_shift, z_shift);
+    if (obb.hit && (!hit || obb.surfPoint.y > outContactPoint.y)) {
+        hit = true;
+        outContactPoint = obb.surfPoint;
+        outNormal       = obb.normal;
+        outSurfaceGrip  = clamp(0.3f + obb.friction, 0.2f, 1.5f);
+    }
+
+    return hit;
+}
+void update_wheel_raycasts(cardata& car, float x_shift, float z_shift) {
+    constexpr float DEG2RAD = 3.14159265f / 180.0f;
+
+    for (int i = 0; i < car.wheels_count; i++) {
+        wheel& w = car.wheels[i];
+
+        const point& pt1   = car.points[w.p1];
+        const point& pt2   = car.points[w.p2];
+        const point& ptTop = car.points[w.pTop];
+
+        Vec3 p1Pos   = {pt1.x, pt1.y, pt1.z};
+        Vec3 p2Pos   = {pt2.x, pt2.y, pt2.z};
+        Vec3 pTopPos = {ptTop.x, ptTop.y, ptTop.z};
+
+        // 1. Lokální báze kola (střed, osa, dopředu, dolů)
+        w.hubCenter  = v_mul(v_add(p1Pos, p2Pos), 0.5f);
+        w.axleDir    = v_norm(v_sub(p2Pos, p1Pos));
+        Vec3 approxUp = v_sub(pTopPos, w.hubCenter);
+        w.forwardDir = v_norm(v_cross(approxUp, w.axleDir));
+        w.downDir     = v_cross(w.forwardDir, w.axleDir);
+
+        // 2. Test 8 bodů po obvodu kola ve vějíři (např. -60° až +60°)
+        int count = std::min(w.rayCount, wheel::MAX_RAYS);
+        float halfArc = 0.5f * w.rayArcAngle * DEG2RAD;
+        int contacts = 0;
+
+        for (int r = 0; r < count; r++) {
+            float t = (count > 1) ? (static_cast<float>(r) / (count - 1)) : 0.5f;
+            float angle = -halfArc + t * (2.0f * halfArc);
+
+            Vec3 rayDir = v_add(v_mul(w.downDir, std::cos(angle)),
+                                v_mul(w.forwardDir, std::sin(angle)));
+            w.rayHits[r].rayDir = rayDir;
+
+            // Bod na vnějším obvodu pneumatiky
+            Vec3 probePos = v_add(w.hubCenter, v_mul(rayDir, w.radius));
+
+            Vec3 contactPoint, hitNormal;
+            float surfaceGrip;
+
+            if (probe_wheel_point(probePos, x_shift, z_shift, contactPoint, hitNormal, surfaceGrip)) {
+                w.rayHits[r].hit          = true;
+                w.rayHits[r].contactPoint = contactPoint;
+                w.rayHits[r].normal       = hitNormal;
+                w.rayHits[r].surfaceGrip  = surfaceGrip;
+                contacts++;
+            } else {
+                w.rayHits[r].hit = false;
+            }
+        }
+        w.activeContacts = contacts;
+    }
+}
+void simulate_wheels(cardata& car, float dt) {
+    for (int i = 0; i < car.wheels_count; i++) {
+        wheel& w = car.wheels[i];
+
+        point& pt1   = car.points[w.p1];
+        point& pt2   = car.points[w.p2];
+        point& ptTop = car.points[w.pTop];
+
+        // Aktualizujeme střed a osu z rychlých 1500Hz pozic uzlů
+        Vec3 p1Pos   = {pt1.x, pt1.y, pt1.z};
+        Vec3 p2Pos   = {pt2.x, pt2.y, pt2.z};
+        Vec3 pTopPos = {ptTop.x, ptTop.y, ptTop.z};
+
+        w.hubCenter  = v_mul(v_add(p1Pos, p2Pos), 0.5f);
+        w.axleDir    = v_norm(v_sub(p2Pos, p1Pos));
+        Vec3 approxUp = v_sub(pTopPos, w.hubCenter);
+        w.forwardDir = v_norm(v_cross(approxUp, w.axleDir));
+        w.downDir = v_cross(w.forwardDir, w.axleDir);
+        // Rychlost středu kola ve světě
+        Vec3 hubVel = {
+            0.5f * (pt1.vx + pt2.vx),
+            0.5f * (pt1.vy + pt2.vy),
+            0.5f * (pt1.vz + pt2.vz)
+        };
+
+        // Reset telemetrie pro tento substep
+        w.currentLoad = 0.0f;
+        w.onRim       = (w.pressure <= 0.5f);
+        float totalTireTorque = 0.0f;
+        Vec3 totalForce = {0.0f, 0.0f, 0.0f};
+
+        if (w.activeContacts <= 0) {
+            w.slipRatio = 0.0f;
+            w.slipAngle = 0.0f;
+        } else {
+            float pressureScale    = std::max(0.0f, w.pressure / std::max(w.refPressure, 1.0f));
+            float effTireStiffness = w.tireStiffness * pressureScale;
+            float contactShare     = 1.0f / static_cast<float>(w.activeContacts);
+
+            int count = std::min(w.rayCount, wheel::MAX_RAYS);
+            for (int r = 0; r < count; r++) {
+                const TireRayHit& hit = w.rayHits[r];
+                if (!hit.hit) continue;
+
+                // Aktuální vzdálenost středu kola od bodu kontaktu
+                Vec3 toContact = v_sub(hit.contactPoint, w.hubCenter);
+                float dist = v_dot(toContact, hit.rayDir);
+                float deflection = w.radius - dist; // kolik metrů je guma stlačená
+
+                if (deflection <= 0.0f) continue;
+
+                // 1. NORMÁLOVÁ SÍLA (Pružina + tlumič gumy a ráfku)
+                float vNormal = v_dot(hubVel, hit.normal);
+                float normalForce = 0.0f;
+                float maxTireTravel = w.radius - w.rimRadius;
+
+                if (deflection < maxTireTravel && !w.onRim) {
+                    normalForce = (deflection * effTireStiffness - vNormal * w.tireDampingAbs) * contactShare;
+                } else {
+                    w.onRim = true;
+                    float rimPen   = std::max(0.0f, deflection - maxTireTravel);
+                    float tireBase = maxTireTravel * effTireStiffness;
+                    normalForce = (tireBase + rimPen * w.rimStiffness - vNormal * w.rimDamping) * contactShare;
+                }
+
+                if (normalForce <= 0.0f) continue;
+                w.currentLoad += normalForce;
+
+                // 2. TEČNÉ SMĚRY NA POVRCHU ZEMĚ
+                Vec3 surfForward = v_norm(v_sub(w.forwardDir, v_mul(hit.normal, v_dot(w.forwardDir, hit.normal))));
+                Vec3 surfRight   = v_cross(surfForward, hit.normal);
+
+                float vLong = v_dot(hubVel, surfForward);
+                float vLat  = v_dot(hubVel, surfRight);
+                float vTire = w.angularVelocity * dist;
+
+                // 3. PROKLUZ (Slip Ratio + Slip Angle)
+                float denom = std::max({std::abs(vLong), std::abs(vTire), 0.5f});
+                float kappa = (vTire - vLong) / denom;
+                float alpha = std::atan2(vLat, std::max(std::abs(vLong), 0.5f));
+
+                float combinedSlip = std::sqrt(kappa * kappa + alpha * alpha);
+                w.slipRatio = kappa;
+                w.slipAngle = alpha;
+
+                // 4. PACEJKA TŘENÍ
+                float baseMu     = w.onRim ? w.rimGripMu : w.gripMu;
+                float loadFactor = std::max(0.5f, 1.0f - w.loadSensitivity * (normalForce / 5000.0f));
+                float effMu      = baseMu * hit.surfaceGrip * loadFactor;
+
+                float pacejkaFactor    = std::sin(w.pacejkaC * std::atan(w.pacejkaB * combinedSlip));
+                float maxFrictionForce = effMu * normalForce * pacejkaFactor;
+
+                float longForce = 0.0f;
+                float latForce  = 0.0f;
+                if (combinedSlip > 1e-4f) {
+                    longForce = maxFrictionForce * (kappa / combinedSlip);
+                    latForce  = -maxFrictionForce * (alpha / combinedSlip);
+                }
+
+                // Valivý odpor gumy
+                float omegaSign = (w.angularVelocity > 0.0f) ? 1.0f : (w.angularVelocity < 0.0f ? -1.0f : 0.0f);
+                float rollResistTorque = -w.rollingResistance * normalForce * dist * omegaSign;
+
+                totalTireTorque += (-longForce * dist) + rollResistTorque;
+
+                // Sečtení všech sil působících na náboj kola
+                Vec3 fNormal = v_mul(hit.normal, normalForce);
+                Vec3 fLong   = v_mul(surfForward, longForce);
+                Vec3 fLat    = v_mul(surfRight, latForce);
+                totalForce   = v_add(totalForce, v_add(fNormal, v_add(fLong, fLat)));
+            }
+        }
+
+        // 5. INTEGRACE ROTACE KOLA (omega + rotationAngle pro 3D model)
+        float brakeDir  = (w.angularVelocity > 0.0f) ? -1.0f : (w.angularVelocity < 0.0f ? 1.0f : 0.0f);
+        float netTorque = totalTireTorque + brakeDir * w.brakeTorque;
+
+        float prevOmega = w.angularVelocity;
+        w.angularVelocity += (netTorque / w.inertia) * dt;
+
+        if (w.brakeTorque > 0.0f && prevOmega * w.angularVelocity < 0.0f) {
+            w.angularVelocity = 0.0f;
+        }
+
+        w.rotationAngle += w.angularVelocity * dt;
+        constexpr float TWO_PI = 6.2831853f;
+        if (w.rotationAngle >= TWO_PI) w.rotationAngle -= TWO_PI;
+        if (w.rotationAngle < 0.0f)    w.rotationAngle += TWO_PI;
+
+        // 6. APLIKACE SÍLY DO UZLU p1 A p2 (a += F / m)
+        Vec3 forcePerHubNode = v_mul(totalForce, 0.5f);
+
+        if (pt1.mass > 1e-4f) {
+            float invM1Dt = (1.0f / pt1.mass) * dt;
+            pt1.vx += forcePerHubNode.x * invM1Dt;
+            pt1.vy += forcePerHubNode.y * invM1Dt;
+            pt1.vz += forcePerHubNode.z * invM1Dt;
+        }
+        if (pt2.mass > 1e-4f) {
+            float invM2Dt = (1.0f / pt2.mass) * dt;
+            pt2.vx += forcePerHubNode.x * invM2Dt;
+            pt2.vy += forcePerHubNode.y * invM2Dt;
+            pt2.vz += forcePerHubNode.z * invM2Dt;
+        }
+    }
+}
 static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int begin, int end, float dt){
     for (int hovno = begin; hovno < end; ++hovno) {
         cardata& carr = cars[hovno];
         calculate_volume_poses(carr);
+        update_wheel_raycasts(carr,carr.x_shift, carr.z_shift);
         carr.breaking_score = 0.0f;
         for (int i = 0; i < carr.active_joints_count; i++) {
             joint_core &jc = carr.joints_core[i];
@@ -641,13 +885,12 @@ void calculate_terrain_collisions(point& p, float dt){
         p.vz *= -0.5f;
     }
 }
-void calculate_OBB_collisions(point& p, float dt, float x_shift, float z_shift){
-    checked_collision_boxes=0;
+inline OBBHit query_OBB_collision(float px, float py, float pz, float x_shift, float z_shift) {
+    OBBHit result;
+    checked_collision_boxes = 0;
 
-
-
-    float world_x = p.x + (float)x_shift;
-    float world_z = p.z + (float)z_shift;
+    float world_x = px + x_shift;
+    float world_z = pz + z_shift;
 
     int center_chx = (int)(world_x / CHUNK_SIZE);
     int center_chz = (int)(world_z / CHUNK_SIZE);
@@ -658,84 +901,111 @@ void calculate_OBB_collisions(point& p, float dt, float x_shift, float z_shift){
             chunk* target = chunks[chz][chx];
             if (!target) continue;
 
-            for (int asfd = 0; asfd < target->collision_boxes_count; asfd++) {
-                collision_box& b = target->collision_boxes[asfd];
-                // 1. RELATIVE POSITION
-                float dx = world_x - b.cx;
-                float dy = p.y - b.cy;
-                float dz = world_z - b.cz;
+            for (int i = 0; i < target->collision_boxes_count; i++) {
+                const collision_box& b = target->collision_boxes[i];
 
-                // 2. EARLY EXIT (Sféra)
-                if ((dx*dx + dy*dy + dz*dz) > b.max_r * b.max_r) continue;
+                // 1. RELATIVE POSITION + EARLY EXIT (Sféra)
+                float dx = world_x - b.cx;
+                float dy = py - b.cy;
+                float dz = world_z - b.cz;
+                if ((dx * dx + dy * dy + dz * dz) > b.max_r * b.max_r) continue;
                 checked_collision_boxes++;
 
-                // 3. TRANSFORM TO LOCAL SPACE (Matrix multiplication)
+                // 2. TRANSFORM TO LOCAL SPACE
                 float tx = dx * b.m0 + dy * b.m1 + dz * b.m2;
                 float ty = dx * b.m3 + dy * b.m4 + dz * b.m5;
                 float tz = dx * b.m6 + dy * b.m7 + dz * b.m8;
 
-                // 4. AABB TEST v Local Space
+                // 3. AABB TEST v Local Space
                 if (fabsf(tx) < b.hx && fabsf(ty) < b.hy && fabsf(tz) < b.hz) {
-                    float bounce = -0.5f;
-                    // Transformace rychlosti do Local Space
-                    float lvx = p.vx * b.m0 + p.vy * b.m1 + p.vz * b.m2;
-                    float lvy = p.vx * b.m3 + p.vy * b.m4 + p.vz * b.m5;
-                    float lvz = p.vx * b.m6 + p.vy * b.m7 + p.vz * b.m8;
-
-
-
                     float adx = b.hx - fabsf(tx);
                     float ady = b.hy - fabsf(ty);
                     float adz = b.hz - fabsf(tz);
 
-                    float friction = (p.group == 1) ? 0.2f : 0.9f;
-                    friction = clamp(friction + b.friction, 0.0f, 1.0f);
+                    Vec3 localNormal = {0.0f, 0.0f, 0.0f};
                     float bias = 0.001f;
 
                     if (ady < adx + bias && ady < adz + bias) {
-                        ty = (ty > 0) ? b.hy : -b.hy;
-                        lvy *= bounce;   // Odraz ve svislém směru boxu
-
-                        // stuff for the col skip
-                        float skip_factor = (float)collision_skip_rate; 
-                        float actual_friction = powf(friction, skip_factor);
-                        lvx *= actual_friction;
-                        lvz *= actual_friction;
-                        // lvx *= friction; // Tření v horizontálních směrech boxu
-                        // lvz *= friction;
-                    } 
-                    else if (adx < adz) {
-                        tx = (tx > 0) ? b.hx : -b.hx;
-                        lvx *= bounce;
-                        lvy *= friction;
-                        lvz *= friction;
-                    } 
-                    else {
-                        tz = (tz > 0) ? b.hz : -b.hz;
-                        lvz *= bounce;
-                        lvx *= friction;
-                        lvy *= friction;
+                        float sign = (ty > 0.0f) ? 1.0f : -1.0f;
+                        ty = sign * b.hy;
+                        localNormal.y = sign;
+                        result.hitAxis = 1;
+                    } else if (adx < adz) {
+                        float sign = (tx > 0.0f) ? 1.0f : -1.0f;
+                        tx = sign * b.hx;
+                        localNormal.x = sign;
+                        result.hitAxis = 0;
+                    } else {
+                        float sign = (tz > 0.0f) ? 1.0f : -1.0f;
+                        tz = sign * b.hz;
+                        localNormal.z = sign;
+                        result.hitAxis = 2;
                     }
 
-                    // 5. TRANSFORM BACK TO WORLD SPACE (Matrix multiplication)
-                    p.vx = lvx * b.im0 + lvy * b.im1 + lvz * b.im2;
-                    p.vy = lvx * b.im3 + lvy * b.im4 + lvz * b.im5;
-                    p.vz = lvx * b.im6 + lvy * b.im7 + lvz * b.im8;
+                    // 4. TRANSFORM BACK TO WORLD SPACE
+                    result.hit      = true;
+                    result.box      = &b;
+                    result.friction = b.friction;
 
-                    float ntx = tx * b.im0 + ty * b.im1 + tz * b.im2;
-                    float nty = tx * b.im3 + ty * b.im4 + tz * b.im5;
-                    float ntz = tx * b.im6 + ty * b.im7 + tz * b.im8;
+                    result.surfPoint = {
+                        (tx * b.im0 + ty * b.im1 + tz * b.im2) + b.cx - x_shift,
+                        (tx * b.im3 + ty * b.im4 + tz * b.im5) + b.cy,
+                        (tx * b.im6 + ty * b.im7 + tz * b.im8) + b.cz - z_shift
+                    };
 
-                    p.x = ntx + b.cx - x_shift;
-                    p.y = nty + b.cy;
-                    p.z = ntz + b.cz - z_shift;
+                    result.normal = v_norm({
+                        localNormal.x * b.im0 + localNormal.y * b.im1 + localNormal.z * b.im2,
+                        localNormal.x * b.im3 + localNormal.y * b.im4 + localNormal.z * b.im5,
+                        localNormal.x * b.im6 + localNormal.y * b.im7 + localNormal.z * b.im8
+                    });
 
-                    return; // Hit found
+                    return result; // Hit found
                 }
             }
         }
     }
-    return;
+
+    return result;
+}
+void calculate_OBB_collisions(point& p, float dt, float x_shift, float z_shift) {
+    OBBHit hit = query_OBB_collision(p.x, p.y, p.z, x_shift, z_shift);
+    if (!hit.hit) return;
+
+    const collision_box& b = *hit.box;
+    float bounce = -0.5f;
+
+    // Transformace rychlosti do Local Space
+    float lvx = p.vx * b.m0 + p.vy * b.m1 + p.vz * b.m2;
+    float lvy = p.vx * b.m3 + p.vy * b.m4 + p.vz * b.m5;
+    float lvz = p.vx * b.m6 + p.vy * b.m7 + p.vz * b.m8;
+
+    float friction = (p.group == 1) ? 0.2f : 0.9f;
+    friction = clamp(friction + hit.friction, 0.0f, 1.0f);
+
+    if (hit.hitAxis == 1) {
+        lvy *= bounce;
+        float skip_factor = (float)collision_skip_rate;
+        float actual_friction = powf(friction, skip_factor);
+        lvx *= actual_friction;
+        lvz *= actual_friction;
+    } else if (hit.hitAxis == 0) {
+        lvx *= bounce;
+        lvy *= friction;
+        lvz *= friction;
+    } else {
+        lvz *= bounce;
+        lvx *= friction;
+        lvy *= friction;
+    }
+
+    // Transformace rychlosti zpět do World Space + dosazení pozice z OBBHit
+    p.vx = lvx * b.im0 + lvy * b.im1 + lvz * b.im2;
+    p.vy = lvx * b.im3 + lvy * b.im4 + lvz * b.im5;
+    p.vz = lvx * b.im6 + lvy * b.im7 + lvz * b.im8;
+
+    p.x = hit.surfPoint.x;
+    p.y = hit.surfPoint.y;
+    p.z = hit.surfPoint.z;
 }
 void calculate_volume_poses(cardata& car){
     for (int i = 0; i < car.volumes_count; i++) {
@@ -870,6 +1140,7 @@ void step_simulation(float dt, bool only_one_step=false) {
     } else {
         debt=dt-(flotel)(simulation_steps*collision_skip_rate)*step_dt;
     }
+    if (simulation_steps==0){return;}
     for (l=0;l<simulation_steps;l++){
         if ((int)cars.size() >= 3) {
             int worker_count = std::min((int)cars.size(), max_simulation_threads);
@@ -920,28 +1191,26 @@ void step_simulation(float dt, bool only_one_step=false) {
             }
         }
     }
-    if (simulation_steps!=0){
-        for (int hovno=0;hovno<cars.size();hovno++){
-            cardata& carr=cars[hovno];
-            carr.pos_x = 0.0f;
-            carr.pos_y = 0.0f;
-            carr.pos_z = 0.0f;
-            for (int i = 0; i < carr.points_count; i++) {
-                point &p = carr.points[i];
-                carr.pos_x += p.x;
-                carr.pos_y += p.y;
-                carr.pos_z += p.z;
-            }
-            carr.pos_x /= (float)std::max(1, carr.points_count);
-            carr.pos_y /= (float)std::max(1, carr.points_count);
-            carr.pos_z /= (float)std::max(1, carr.points_count);
-
-            float dx = carr.pos_x - carr.oldx;
-            float dy = carr.pos_y - carr.oldy;
-            float dz = carr.pos_z - carr.oldz;
-            float distance = sqrtf(dx*dx + dy*dy + dz*dz);
-            carr.velocity = (distance / (step_dt*simulation_steps*collision_skip_rate)) * 3.6f;
+    for (int hovno=0;hovno<cars.size();hovno++){
+        cardata& carr=cars[hovno];
+        carr.pos_x = 0.0f;
+        carr.pos_y = 0.0f;
+        carr.pos_z = 0.0f;
+        for (int i = 0; i < carr.points_count; i++) {
+            point &p = carr.points[i];
+            carr.pos_x += p.x;
+            carr.pos_y += p.y;
+            carr.pos_z += p.z;
         }
+        carr.pos_x /= (float)std::max(1, carr.points_count);
+        carr.pos_y /= (float)std::max(1, carr.points_count);
+        carr.pos_z /= (float)std::max(1, carr.points_count);
+
+        float dx = carr.pos_x - carr.oldx;
+        float dy = carr.pos_y - carr.oldy;
+        float dz = carr.pos_z - carr.oldz;
+        float distance = sqrtf(dx*dx + dy*dy + dz*dz);
+        carr.velocity = (distance / (step_dt*simulation_steps*collision_skip_rate)) * 3.6f;
     }
 
 }

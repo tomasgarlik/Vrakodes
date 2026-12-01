@@ -1,3 +1,5 @@
+#include "../../src/vehicle_objects_json.hpp"
+
 typedef void (*funcPtr)(void);
 typedef struct
 {

@@ -6,6 +6,7 @@
 #include <sstream>
 #include <iomanip>
 #include <fstream>
+#include <cstdint>
 #include <SDL.h>
 #include <SDL_image.h>
 #include <SDL_ttf.h>
@@ -83,6 +84,125 @@ bool extract_joint_comment(const char* line, std::string& comment)
     comment.clear();
     return false;
 }
+void hash_document_bytes(uint64_t& hash, const void* data, size_t size)
+{
+    const unsigned char* bytes = static_cast<const unsigned char*>(data);
+    for (size_t i = 0; i < size; ++i) {
+        hash ^= bytes[i];
+        hash *= 1099511628211ULL;
+    }
+}
+template <typename T>
+void hash_document_value(uint64_t& hash, const T& value)
+{
+    hash_document_bytes(hash, &value, sizeof(value));
+}
+void hash_document_string(uint64_t& hash, const std::string& value)
+{
+    const size_t size = value.size();
+    hash_document_value(hash, size);
+    hash_document_bytes(hash, value.data(), size);
+}
+uint64_t get_document_fingerprint()
+{
+    uint64_t hash = 14695981039346656037ULL;
+    hash_document_value(hash, engine_power);
+    hash_document_value(hash, steering_type);
+    hash_document_value(hash, max_steer);
+    hash_document_value(hash, steer_speed);
+    hash_document_value(hash, deformation_system);
+    hash_document_value(hash, sound_divider);
+    hash_document_value(hash, spawn_type);
+    hash_document_value(hash, v3rd_x);
+    hash_document_value(hash, v3rd_y);
+    hash_document_value(hash, vcrd_x);
+    hash_document_value(hash, vcrd_y);
+    hash_document_value(hash, vcrd_z);
+    hash_document_value(hash, force_clamp);
+
+    hash_document_value(hash, points_count);
+    for (int i = 0; i < points_count; ++i) {
+        hash_document_value(hash, points[i].exists);
+        if (!points[i].exists) continue;
+        hash_document_value(hash, points[i].x);
+        hash_document_value(hash, points[i].y);
+        hash_document_value(hash, points[i].z);
+        hash_document_value(hash, points[i].mass);
+        hash_document_value(hash, points[i].attribute);
+        hash_document_value(hash, points[i].group);
+        hash_document_value(hash, points[i].friction);
+        hash_document_value(hash, points[i].collide);
+    }
+
+    hash_document_value(hash, joints_count);
+    for (int i = 0; i < joints_count; ++i) {
+        hash_document_value(hash, joints[i].exists);
+        if (!joints[i].exists) continue;
+        hash_document_value(hash, joints[i].p1);
+        hash_document_value(hash, joints[i].p2);
+        hash_document_value(hash, joints[i].group);
+        hash_document_value(hash, joints[i].stiffness);
+        hash_document_value(hash, joints[i].damping);
+        hash_document_value(hash, joints[i].elastic_margin);
+        hash_document_value(hash, joints[i].attribute);
+        hash_document_value(hash, joints[i].snap);
+        hash_document_string(hash, joints[i].comment);
+    }
+
+    hash_document_value(hash, faces_count);
+    for (int i = 0; i < faces_count; ++i) {
+        hash_document_value(hash, faces[i].exists);
+        if (!faces[i].exists) continue;
+        hash_document_value(hash, faces[i].p1);
+        hash_document_value(hash, faces[i].p2);
+        hash_document_value(hash, faces[i].p3);
+    }
+
+    hash_document_value(hash, balls_count);
+    for (int i = 0; i < balls_count; ++i) {
+        hash_document_value(hash, balls[i].exists);
+        if (!balls[i].exists) continue;
+        hash_document_value(hash, balls[i].p);
+        hash_document_value(hash, balls[i].radius);
+        hash_document_value(hash, balls[i].target);
+    }
+
+    hash_document_value(hash, vehicle_objects.size());
+    for (size_t i = 0; i < vehicle_objects.size(); ++i) {
+        hash_document_string(hash, vehicle_objects[i].type);
+        hash_document_string(hash, vehicle_objects[i].properties_json);
+    }
+    return hash;
+}
+void refresh_document_title()
+{
+    if (!editor_window) return;
+    std::string name = "Untitled";
+    if (!current_file_path.empty()) {
+        const size_t separator = current_file_path.find_last_of("/\\");
+        name = current_file_path.substr(separator == std::string::npos ? 0 : separator + 1);
+    }
+    const std::string status = document_is_saved ? " [Saved]" : " [Unsaved]";
+    const std::string title = "Vrakodes vehicle editor - " + name + status;
+    SDL_SetWindowTitle(editor_window, title.c_str());
+}
+void update_document_saved_state()
+{
+    const bool is_saved = !current_file_path.empty() &&
+                          get_document_fingerprint() == saved_document_fingerprint;
+    if (is_saved != document_is_saved) {
+        document_is_saved = is_saved;
+        refresh_document_title();
+    }
+}
+void mark_document_saved(const std::string& path)
+{
+    current_file_path = path;
+    saved_document_fingerprint = get_document_fingerprint();
+    document_is_saved = true;
+    document_state_may_have_changed = false;
+    refresh_document_title();
+}
 void openfunc()
 {
     const char* path = tinyfd_openFileDialog(
@@ -99,12 +219,19 @@ void openfunc()
     FILE* f = fopen(path, "r");
     if (!f) return;
 
+    current_file_path.clear();
+    document_is_saved = false;
+    refresh_document_title();
     points_count = 0;
     joints_count = 0;
     faces_count = 0;
+    balls_count = 0;
+    vehicle_objects.clear();
     char line[8192];
 
     while (fgets(line, sizeof(line), f)) {
+        if (vehicle_objects_json::is_objects_array_key_line(line)) break;
+
         if (strstr(line, "\"engine_power\"")) {
             sscanf(line, " \"engine_power\": %f,", &engine_power);
         }
@@ -207,23 +334,29 @@ void openfunc()
         }
     }
     fclose(f);
+
+    std::string objects_error;
+    if (!vehicle_objects_json::load_file(path, vehicle_objects, objects_error)) {
+        fprintf(stderr, "Failed to load vehicle objects from %s: %s\n",
+                path, objects_error.c_str());
+        document_state_may_have_changed = true;
+        refresh_document_title();
+        return;
+    }
+    mark_document_saved(path);
+    document_state_may_have_changed = false;
 }
 void newfunc(){
     return;
 }
-void saveasfunc(){
-    const char* path = tinyfd_saveFileDialog(
-        "Save physics mesh",
-        "vehicle.json",
-        0,
-        NULL,
-        NULL
-    );
-
-    if (!path) return;
-
-    FILE* f = fopen(path, "w");
-    if (!f) return;
+void saveasfunc();
+bool write_vehicle_file(const std::string& path)
+{
+    FILE* f = fopen(path.c_str(), "w");
+    if (!f) {
+        perror("Failed to save vehicle");
+        return false;
+    }
 
     fprintf(f, "{\n");
     fprintf(f, "  \"properties\": {\n");
@@ -240,9 +373,13 @@ void saveasfunc(){
     fprintf(f, "  },\n");
     // ---- POINTS ----
     fprintf(f, "  \"points\": [\n");
+    bool first_point = true;
     for (int i = 0; i < points_count; i++) {
         if (!points[i].exists) continue;
 
+        if (!first_point) {
+            fprintf(f, ",\n");
+        }
         fprintf(f,
             "    {\"x\":%f,\"y\":%f,\"z\":%f,\"mass\":%f,\"attribute\":%d,\"group\":%d,\"friction\":%f,\"collide\":%d}",
             points[i].x,
@@ -254,9 +391,9 @@ void saveasfunc(){
             points[i].friction,
             (int)(points[i].collide)
         );
-
-        fprintf(f, (i < points_count - 1) ? ",\n" : "\n");
+        first_point = false;
     }
+    fprintf(f, "\n");
     fprintf(f, "  ],\n");
 
     // ---- JOINTS ----
@@ -272,7 +409,7 @@ void saveasfunc(){
             "    {\"p1\":%d,\"p2\":%d,\"group\":%d,"
             "\"stiffness\":%f,\"damping\":%f,"
             "\"elastic_margin\":%f,\"attribute\":%d,\"snap\":%d,"
-            "\"comment\":\"%s\"}",
+            "\"comment\":",
             joints[i].p1,
             joints[i].p2,
             joints[i].group,
@@ -280,9 +417,14 @@ void saveasfunc(){
             joints[i].damping,
             joints[i].elastic_margin,
             joints[i].attribute,
-            (int)(joints[i].snap),
-            joints[i].comment.c_str()
+            (int)(joints[i].snap)
         );
+        if (!vehicle_objects_json::write_json_string(f, joints[i].comment)) {
+            fprintf(stderr, "Failed to serialize joint comment\n");
+            fclose(f);
+            return false;
+        }
+        fprintf(f, "}");
         first_joint = false;
     }
     fprintf(f, "\n");
@@ -290,37 +432,84 @@ void saveasfunc(){
     
     // Faces
     fprintf(f, "  \"faces\": [\n");
+    bool first_face = true;
     for (int i = 0; i < faces_count; i++) {
         if (!faces[i].exists) continue;
 
+        if (!first_face) {
+            fprintf(f, ",\n");
+        }
         fprintf(f,
             "    {\"p1\":%d,\"p2\":%d,\"p3\":%d,\"exists\":true}",
             faces[i].p1,
             faces[i].p2,
             faces[i].p3
         );
-
-        fprintf(f, (i < faces_count - 1) ? ",\n" : "\n");
+        first_face = false;
     }
+    fprintf(f, "\n");
     fprintf(f, "  ],\n");
         
     // Balls
     fprintf(f, "  \"balls\": [\n");
+    bool first_ball = true;
     for (int i = 0; i < balls_count; i++) {
         if (!balls[i].exists) continue;
 
+        if (!first_ball) {
+            fprintf(f, ",\n");
+        }
         fprintf(f,
             "    {\"p\":%d,\"radius\":%f,\"target\":%d,\"exists\":true}",
             balls[i].p,
             balls[i].radius,
             balls[i].target
         );
-
-        fprintf(f, (i < balls_count - 1) ? ",\n" : "\n");
+        first_ball = false;
     }
-    fprintf(f, "  ]\n");
+    fprintf(f, "\n");
+    fprintf(f, "  ],\n");
+    if (!vehicle_objects_json::write_array(f, vehicle_objects)) {
+        fprintf(stderr, "Failed to serialize vehicle objects\n");
+        fclose(f);
+        return false;
+    }
     fprintf(f, "}\n");
-    fclose(f);
+
+    if (ferror(f)) {
+        fprintf(stderr, "Failed while writing vehicle file %s\n", path.c_str());
+        fclose(f);
+        return false;
+    }
+    if (fclose(f) != 0) {
+        perror("Failed to finish saving vehicle");
+        return false;
+    }
+    return true;
+}
+void savefunc()
+{
+    if (current_file_path.empty()) {
+        saveasfunc();
+        return;
+    }
+    if (write_vehicle_file(current_file_path)) {
+        mark_document_saved(current_file_path);
+    }
+}
+void saveasfunc(){
+    const char* path = tinyfd_saveFileDialog(
+        "Save physics mesh",
+        current_file_path.empty() ? "vehicle.json" : current_file_path.c_str(),
+        0,
+        NULL,
+        NULL
+    );
+
+    if (!path) return;
+    if (write_vehicle_file(path)) {
+        mark_document_saved(path);
+    }
 }
 bool joint_exists(int a, int b) {
     for (int i = 0; i < joints_count; i++) {
@@ -1508,12 +1697,14 @@ int main() {
                        mousey = event.motion.y;
                     }
                     if (transform_move_active && transform_axis != 0 && transform_axis != 'g') {
+                        document_state_may_have_changed = true;
                         apply_point_move_transform();
                     }
                     gonna_delelect=false;
                     break;
                 case SDL_MOUSEBUTTONDOWN:
                     if (event.button.button == SDL_BUTTON_LEFT) {
+                        document_state_may_have_changed = true;
                         if (mousex>viewport_xpos && mousey>viewport_ypos && mousex<viewport_xpos+viewport_x && mousey<viewport_ypos+viewport_y){
                             rotatingviewport=!shift_down;
                             if (boxselecting && !shift_down){clickedOnSomething=true;boxselect=true;}
@@ -1543,6 +1734,7 @@ int main() {
                     movingviewport=false;
                     rotatingviewport=false;
                     if (transform_move_active && transform_axis != 'g') {
+                        document_state_may_have_changed = true;
                         cancel_point_move_transform();
                     }
                     break;
@@ -1553,9 +1745,11 @@ int main() {
                         z_pos += ((float)event.wheel.y/10.0f);
                     }
                 case SDL_TEXTINPUT:
+                    document_state_may_have_changed = true;
                     typedChar=event.text.text;
                     break;
                 case SDL_KEYDOWN:
+                    document_state_may_have_changed = true;
                     modkey = SDL_GetModState();
                     shift_down = modkey & KMOD_SHIFT;
                     if (event.key.keysym.sym == SDLK_g) {
@@ -1577,6 +1771,9 @@ int main() {
                     }
                     if (modkey & KMOD_COMMAND) {
                         switch (event.key.keysym.sym){
+                            case SDLK_s:
+                                if (!event.key.repeat) savefunc();
+                                break;
                             case SDLK_EQUALS:
                                 making_new_part=false;
                                 scale+=0.2;
@@ -1832,6 +2029,10 @@ float aktualni_vaha = 0.0f;
                     }
                 }
             }
+        }
+        if (document_state_may_have_changed) {
+            document_state_may_have_changed = false;
+            update_document_saved_state();
         }
         SDL_RenderPresent(renderer);
     }

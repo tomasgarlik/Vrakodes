@@ -148,6 +148,8 @@ void load_car_properties(cardata& car, FILE *f) {
     printf("--- START LOADING CAR PROPERTIES ---\n");
 
     while (fgets(line, sizeof(line), f)) {
+        if (vehicle_objects_json::is_objects_array_key_line(line)) break;
+
         // Najdeme dvojtečku, která odděluje název od hodnoty
         data = strchr(line, ':');
         if (!data) continue; 
@@ -228,6 +230,7 @@ void load_car(cardata& car){
     printf("loading car: %s\n", car_name.c_str());
     char path[256];
     sprintf(path,"assets/cars/%s/vehicle.json", car_name.c_str());
+    const std::string vehicle_json_path = path;
     FILE* f = fopen(path, "r");
     if (!f) return;
     sprintf(path,"assets/cars/%s/vehicle.tet", car_name.c_str());
@@ -238,8 +241,11 @@ void load_car(cardata& car){
     int faces_count = 0;
     int balls_count = 0;
     char line[512];
+    car.vehicle_objects.clear();
 
     while (fgets(line, sizeof(line), f)) {
+        if (vehicle_objects_json::is_objects_array_key_line(line)) break;
+
         // if (strstr(line, "\"engine_power\"")) {
         //     sscanf(line, " \"engine_power\": %f,", &engine_power);
         // }
@@ -346,10 +352,23 @@ void load_car(cardata& car){
     group_icj_joints(car);
 	car.balls_count=balls_count;
 	car.col_faces_count=faces_count;
+	std::string objects_error;
+	if (!vehicle_objects_json::load_file(vehicle_json_path, car.vehicle_objects, objects_error)) {
+	    fprintf(stderr, "Failed to load vehicle objects from %s: %s\n",
+	            vehicle_json_path.c_str(), objects_error.c_str());
+	}
+    car.wheels_count=0;
+    for (auto& o:car.vehicle_objects){
+        if (o.type=="wheel"){
+            wheel& w=car.wheels[car.wheels_count];
+            vehicle_objects_json::get_int(o, "nodeHub1", w.nodeHub1);
+            car.wheels_count++;
+
+        }
+    }
     // car.engine_power=engine_power;
     // car.steer_speed=steer_speed;
     // car.max_steer=max_steer;
-
     engine_power=car.engine_power;
 	steering_type=car.steering_type;
 	max_steer=car.max_steer;

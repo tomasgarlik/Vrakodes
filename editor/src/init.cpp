@@ -78,6 +78,7 @@ SDL_Window* window = SDL_CreateWindow(
     800, 600,  // při MAXIMIZED se ignoruje
     window_flags
 );
+editor_window = window;
 if (!window) {
     SDL_ShowSimpleMessageBox(
         SDL_MESSAGEBOX_ERROR,
@@ -104,6 +105,7 @@ dropmenu filemenu = {
     .functions={
         newfunc,
         openfunc,
+        savefunc,
         saveasfunc,
         load_obj,
         deduplicate_func,
@@ -112,12 +114,13 @@ dropmenu filemenu = {
     .textures={
         createTextTexture(renderer,"New"),
         createTextTexture(renderer,"Open ..."),
+        createTextTexture(renderer,"Save"),
         createTextTexture(renderer,"Save as..."),
         createTextTexture(renderer,"Import OBJ..."),
         createTextTexture(renderer,"Deduplicate"),
         createTextTexture(renderer,"Quit")
     },
-    .lenght=6,
+    .lenght=7,
     .title=createTextTexture(renderer, "File"),
     .titletype="defined",
     .xpos=0,
@@ -138,4 +141,5 @@ SDL_Event event;
 running=true;
 SDL_StartTextInput();
 SDL_SetWindowIcon(window, IMG_Load("icons/icon.png"));
+refresh_document_title();
 making_new_part=false;

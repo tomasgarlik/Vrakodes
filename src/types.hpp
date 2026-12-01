@@ -1,3 +1,5 @@
+#include "vehicle_objects_json.hpp"
+
 typedef struct { float w, x, y, z; } Vec4;
 typedef struct Vec3 {
     float x, y, z;
@@ -110,14 +112,105 @@ typedef struct {
     HullPlane planes[MAX_PARTS];
     int plane_count = 0;
 } convex_hull;
+
+
+#pragma once
+
+// Pomocná krabička pro jeden paprsek z těch 8 raycastů.
+// Ukládáme si ji v 480Hz kroku, abychom v rychlém 1500Hz substepu nemuseli znova raycastovat.
+struct TireRayHit {
+    bool  hit         = false;              // true = paprsek narazil do země, false = kolo je v tomhle místě ve vzduchu
+    Vec3  contactPoint= {0.0f, 0.0f, 0.0f}; // přesný bod v 3D světě, kde se guma dotkla země
+    Vec3  normal      = {0.0f, 1.0f, 0.0f}; // směr kolmo nahoru od země (např. sklon kopce nebo obrubníku)
+    Vec3  rayDir      = {0.0f, -1.0f, 0.0f};// směr, kterým tenhle konkrétní paprsek střílel ze středu kola
+    float surfaceGrip = 1.0f;               // jak moc klouže povrch pod paprskem (1.0 = asfalt, 0.6 = hlína, 0.2 = led)
+};
+
+struct wheel {
+    // =========================================================================
+    // 1. DATA Z TVÉHO JSONU (nastaví se při načtení auta)
+    // =========================================================================
+    
+    // Rozměry a váha
+    float radius            = 0.45f;      // [m] poloměr celé pneumatiky od středu po běhoun
+    float rimRadius         = 0.28f;      // [m] poloměr samotného kovového ráfku (rozdíl radius - rimRadius je výška gumy)
+    float mass              = 18.0f;      // [kg] váha celého kola (rozdělí se mezi uzly těhlice, aby auto mělo neodpruženou váhu)
+
+    // Tlak a pružení gumy + ráfku
+    float pressure          = 32.0f;      // [PSI] aktuální tlak v gumě (když dáš 0.0, guma je proražená a jedeš po ráfku)
+    float refPressure       = 32.0f;      // [PSI] normální tlak, pro který platí číslo tireStiffness níž
+    float tireStiffness     = 180000.0f;  // [N/m] jak tvrdá je samotná guma (čím víc, tím míň se promáčkne)
+    float damping           = 0.8f;       // [0..1] tlumení gumy (aby kolo neskákalo jak basketbalový míč; 0.8 = 80 % tlumení)
+    float rimStiffness      = 850000.0f;  // [N/m] tvrdost kovového ráfku, když gumu promáčkneš až na doraz (nebo ji píchneš)
+    float rimDamping        = 4500.0f;    // [N*s/m] tlumení nárazu, když ráfek třískne o zem
+
+    // Přilnavost (jak moc kolo drží na silnici vs. driftuje)
+    float gripMu            = 1.15f;      // [-] základní přilnavost gumy (1.0 = normální auto, 1.5 = závodní slicky)
+    float rimGripMu         = 0.35f;      // [-] přilnavost holého ráfku, když píchneš gumu (klouže a jiskří!)
+    float pacejkaB          = 10.0f;      // [-] jak rychle guma „chytne“ při lehkém otočení volantu (víc = ostřejší řízení)
+    float pacejkaC          = 1.65f;      // [-] jak moc spadne grip ve smyku (menší = plynulý drift, větší = utrhne se jak na ledě)
+    float loadSensitivity   = 0.05f;      // [-] malá korekce: když na kolo zatlačí dvojnásobná váha, grip nestoupne úplně 2x
+    float rollingResistance = 0.015f;     // [-] valivý odpor (jak moc guma sama brzdí auto, když nedržíš plyn)
+
+    // Nastavení raycast paprsků
+    int   rayCount          = 8;          // kolik paprsků střílí dolů (8 je super kompromis mezi přesností a rychlostí)
+    float rayArcAngle       = 120.0f;     // [stupně] jak široký vějíř paprsků míří k zemi (120° = od -60° dopředu po +60° dozadu)
+
+    // Napojení na uzly tvého softbody auta
+    int   nodeHub1          = 12;         // index 1. uzlu na ose kola (jedna strana náboje/těhlice)
+    int   nodeHub2          = 13;         // index 2. uzlu na ose kola (druhá strana náboje/těhlice)
+    int   nodeHubTop        = 14;         // index horního uzlu nad kolem (jen aby kód poznal, kde má auto podběh a kde je zem)
+
+
+    // =========================================================================
+    // 2. DOPOČÍTANÉ HODNOTY PŘI STARTU (spočítá se 1x v initWheel, šetří CPU)
+    // =========================================================================
+    
+    float width             = 0.24f;      // [m] šířka běhounu — spočítá se automaticky jako vzdálenost mezi nodeHub1 a nodeHub2
+    float inertia           = 1.82f;      // [kg*m^2] setrvačnost rotace — spočítá se jako 0.5 * mass * radius^2 (jak těžké je kolo roztočit)
+    float tireDampingAbs    = 2880.0f;    // [N*s/m] reálné tlumení převedené z tvého damping (0.8) a hmotnosti kola
+    float restHubLength     = 0.24f;      // [m] původní délka mezi nodeHub1 a nodeHub2 (pro kontrolu, jestli se těhlice neroztrhla)
+
+
+    // =========================================================================
+    // 3. ŽIVÝ STAV ZA BĚHU SIMULACE (mění se v každém 480Hz / 1500Hz kroku)
+    // =========================================================================
+
+    // Rotace kola (pro fyziku tření i pro točení 3D modelu na obrazovce)
+    float angularVelocity   = 0.0f;       // [rad/s] jak rychle se kolo právě točí kolem své osy (omega)
+    float rotationAngle     = 0.0f;       // [rad] o kolik je kolo právě otočené (0 až 2*PI — tímhle otáčíš 3D mesh kola)
+
+    // Vstup od hráče
+    float brakeTorque       = 0.0f;       // [N*m] jak moc hráč drží brzdu / ručku (0 = nebrzdí, např. 2000 = plné brzdy)
+
+    // Aktuální báze (směry kola v 3D světě spočítané z nodeHub1, nodeHub2 a nodeHubTop)
+    Vec3  hubCenter         = {0.0f, 0.0f, 0.0f}; // přesný střed kola (průměr nodeHub1 a nodeHub2)
+    Vec3  axleDir           = {1.0f, 0.0f, 0.0f}; // směr osy otáčení kola (jednotkový vektor z nodeHub1 do nodeHub2)
+    Vec3  forwardDir        = {0.0f, 0.0f, 1.0f}; // směr dopředu (tečna k zemi ve směru jízdy)
+    Vec3  downDir           = {0.0f, -1.0f, 0.0f};// směr dolů k asfaltu (střed vějíře raycastů)
+
+    // Mezipaměť z 480Hz raycastů (čte ji rychlý 1500Hz substep)
+    static constexpr int MAX_RAYS = 16;   // pevný limit pole, ať v hot-loopu neděláš pomalý std::vector
+    TireRayHit rayHits[MAX_RAYS];         // výsledky všech 8 paprsků z posledního 480Hz kroku
+    int   activeContacts    = 0;          // kolik paprsků z těch 8 se zrovna dotýká země (0 = auto letí ve vzduchu)
+
+    // Info pro efekty, zvuk a poškození (aby hra věděla, kdy pouštět kouř a jiskry)
+    float currentLoad       = 0.0f;       // [N] jakou silou zrovna auto tlačí tímhle kolem na zem
+    float slipRatio         = 0.0f;       // [-] podélný prokluz (když zabrzdíš smykem, vyskočí nahoru -> pískání gum)
+    float slipAngle         = 0.0f;       // [rad] boční úhel driftu (když letíš bokem -> kouř od kol)
+    bool  onRim             = false;      // true = guma je píchlá nebo proražená na doraz -> pouštěj jiskry od ráfku!
+};
 typedef struct {
 	point points[MAX_PARTS];
 	joint_core joints_core[MAX_PARTS];
 	joint_extra joints_extra[MAX_PARTS];
 	face col_faces[MAX_PARTS];
 	ball balls[MAX_PARTS];
+	std::vector<vehicle_object_record> vehicle_objects;
 	car_vertex vertices[CAR_MAX_VERTICES];
 	face faces[CAR_MAX_POLY];
+	wheel wheels[MAX_WHEELS];
+	int wheels_count;
 	int faces_count;
 	int vertices_count;
 	bool outlines;

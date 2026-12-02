@@ -1,5 +1,5 @@
 void calculate_car_deformation_4(cardata& car) {
-    for (int i = 0; i < car.vertices_count; i++) {
+    for (int i = 0; i < car.body_vertices_count; i++) {
         car_vertex* vv = &car.vertices[i];
         Vec3 pos = {vv->x, vv->y, vv->z};
         
@@ -53,7 +53,7 @@ void calculate_car_deformation_4(cardata& car) {
     }
 }
 void update_car_mesh_4(cardata& car) {
-    for (int i = 0; i < car.vertices_count; i++) {
+    for (int i = 0; i < car.body_vertices_count; i++) {
         car_vertex& vv = car.vertices[i];
         point& p1 = car.points[vv.fyz_ref_points[0]];
         point& p2 = car.points[vv.fyz_ref_points[1]];

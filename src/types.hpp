@@ -53,7 +53,7 @@ typedef struct {
 	float nz;
 	int fyz_ref_points[4];
 	Vec3 fyz_ref_offsets[4];
-	float weights[6];
+	float weights[6]; //will be used as default xyz if used in a wheel
 	float height_offset;
 	float blend_factor;
 	int group;
@@ -132,24 +132,24 @@ struct wheel {
     // =========================================================================
     
     // Rozměry a váha
-    float radius            = 0.45f;      // [m] poloměr celé pneumatiky od středu po běhoun
+    float radius            = 0.40f;      // [m] poloměr celé pneumatiky od středu po běhoun
     float rimRadius         = 0.28f;      // [m] poloměr samotného kovového ráfku (rozdíl radius - rimRadius je výška gumy)
     float mass              = 18.0f;      // [kg] váha celého kola (rozdělí se mezi uzly těhlice, aby auto mělo neodpruženou váhu)
 
     // Tlak a pružení gumy + ráfku
     float pressure          = 32.0f;      // [PSI] aktuální tlak v gumě (když dáš 0.0, guma je proražená a jedeš po ráfku)
     float refPressure       = 32.0f;      // [PSI] normální tlak, pro který platí číslo tireStiffness níž
-    float tireStiffness     = 180000.0f;  // [N/m] jak tvrdá je samotná guma (čím víc, tím míň se promáčkne)
-    float damping           = 0.8f;       // [0..1] tlumení gumy (aby kolo neskákalo jak basketbalový míč; 0.8 = 80 % tlumení)
-    float rimStiffness      = 850000.0f;  // [N/m] tvrdost kovového ráfku, když gumu promáčkneš až na doraz (nebo ji píchneš)
+    float tireStiffness     = 170000.0f;  // [N/m] jak tvrdá je samotná guma (čím víc, tím míň se promáčkne)
+    float damping           = 0.75f;       // [0..1] tlumení gumy (aby kolo neskákalo jak basketbalový míč; 0.8 = 80 % tlumení)
+    float rimStiffness      = 800000.0f;  // [N/m] tvrdost kovového ráfku, když gumu promáčkneš až na doraz (nebo ji píchneš)
     float rimDamping        = 4500.0f;    // [N*s/m] tlumení nárazu, když ráfek třískne o zem
 
     // Přilnavost (jak moc kolo drží na silnici vs. driftuje)
-    float gripMu            = 1.15f;      // [-] základní přilnavost gumy (1.0 = normální auto, 1.5 = závodní slicky)
+    float gripMu            = 1.0f;      // [-] základní přilnavost gumy (1.0 = normální auto, 1.5 = závodní slicky)
     float rimGripMu         = 0.35f;      // [-] přilnavost holého ráfku, když píchneš gumu (klouže a jiskří!)
-    float pacejkaB          = 10.0f;      // [-] jak rychle guma „chytne“ při lehkém otočení volantu (víc = ostřejší řízení)
-    float pacejkaC          = 1.65f;      // [-] jak moc spadne grip ve smyku (menší = plynulý drift, větší = utrhne se jak na ledě)
-    float loadSensitivity   = 0.05f;      // [-] malá korekce: když na kolo zatlačí dvojnásobná váha, grip nestoupne úplně 2x
+    float pacejkaB          = 8.0f;      // [-] jak rychle guma „chytne“ při lehkém otočení volantu (víc = ostřejší řízení)
+    float pacejkaC          = 1.5f;      // [-] jak moc spadne grip ve smyku (menší = plynulý drift, větší = utrhne se jak na ledě)
+    float loadSensitivity   = 0.06f;      // [-] malá korekce: když na kolo zatlačí dvojnásobná váha, grip nestoupne úplně 2x
     float rollingResistance = 0.015f;     // [-] valivý odpor (jak moc guma sama brzdí auto, když nedržíš plyn)
 
     // Nastavení raycast paprsků
@@ -157,9 +157,9 @@ struct wheel {
     float rayArcAngle       = 120.0f;     // [stupně] jak široký vějíř paprsků míří k zemi (120° = od -60° dopředu po +60° dozadu)
 
     // Napojení na uzly tvého softbody auta
-    int   p1          = 12;         // index 1. uzlu na ose kola (jedna strana náboje/těhlice)
-    int   p2          = 13;         // index 2. uzlu na ose kola (druhá strana náboje/těhlice)
-    int   pTop        = 14;         // index horního uzlu nad kolem (jen aby kód poznal, kde má auto podběh a kde je zem)
+    int   p1          = 0;         // index 1. uzlu na ose kola (jedna strana náboje/těhlice)
+    int   p2          = 1;         // index 2. uzlu na ose kola (druhá strana náboje/těhlice)
+    int   pTop        = 2;         // index horního uzlu nad kolem (jen aby kód poznal, kde má auto podběh a kde je zem)
 
 
     // =========================================================================
@@ -199,6 +199,10 @@ struct wheel {
     float slipRatio         = 0.0f;       // [-] podélný prokluz (když zabrzdíš smykem, vyskočí nahoru -> pískání gum)
     float slipAngle         = 0.0f;       // [rad] boční úhel driftu (když letíš bokem -> kouř od kol)
     bool  onRim             = false;      // true = guma je píchlá nebo proražená na doraz -> pouštěj jiskry od ráfku!
+
+
+	int vertex_first=0; //index of the first car_vertex of this wheels mesh
+	int vertex_last=0; // -||- last
 };
 typedef struct {
 	point points[MAX_PARTS];
@@ -212,7 +216,8 @@ typedef struct {
 	wheel wheels[MAX_WHEELS];
 	int wheels_count;
 	int faces_count;
-	int vertices_count;
+	int vertices_count; //including wheels
+	int body_vertices_count; //doesnt include wheels, only the vertices of G0-G...
 	bool outlines;
 	int crs;
 	float pos_x;

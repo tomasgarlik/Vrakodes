@@ -18,7 +18,7 @@ void calculate_car_deformation_3(cardata& car) {
     printf("calculating car deformation 3\n");
     const float eps = 1e-4f;
 
-    for (int i = 0; i < car.vertices_count; i++) {
+    for (int i = 0; i < car.body_vertices_count; i++) {
         car_vertex* vv = &car.vertices[i];
         Vec3 pos = {vv->x, vv->y, vv->z};
         int vertex_group = vv->group; // used for triangle fallback
@@ -152,7 +152,7 @@ void calculate_car_deformation_3(cardata& car) {
 }
 void update_car_mesh_3(cardata& car) {
     log("update car mesh 3");
-    for (int i = 0; i < car.vertices_count; i++) {
+    for (int i = 0; i < car.body_vertices_count; i++) {
         // printf("i=%d/%d\n", i, car.vertices_count);
         car_vertex& vv = car.vertices[i];
         if (vv.fyz_ref_points[3]==-1){

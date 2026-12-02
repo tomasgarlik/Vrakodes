@@ -723,3 +723,16 @@ void change_menu(int type){
     menu_type=type;
 }
 
+
+
+static inline Vec3 v_sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+static inline Vec3 v_add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+static inline Vec3 v_mul(Vec3 a, float s){ return {a.x * s, a.y * s, a.z * s}; }
+static inline float v_dot(Vec3 a, Vec3 b){ return a.x * b.x + a.y * b.y + a.z * b.z; }
+static inline Vec3 v_cross(Vec3 a, Vec3 b) {
+    return { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+}
+static inline Vec3 v_norm(Vec3 v) {
+    float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return (l > 1e-6f) ? Vec3{v.x / l, v.y / l, v.z / l} : Vec3{0.0f, 1.0f, 0.0f};
+}

@@ -346,6 +346,7 @@ void load_car(cardata& car) {
     for (auto& o:car.vehicle_objects){
         if (o.type=="wheel"){
             wheel& w=car.wheels[car.wheels_count];
+            w={};
             w.radius = o.getfloat("radius", w.radius);
             w.rimRadius = o.getfloat("rimRadius", w.rimRadius);
             w.mass = o.getfloat("mass", w.mass);
@@ -415,182 +416,207 @@ static int resolve_idx(int idx, int count) {
     return (idx >= 0 && idx < count) ? idx : -1;
 }
 
+// Pomocná funkce: naparsuje jeden .obj soubor a přidá jeho vertexy a faces na konec car
+bool parse_obj_into_car_mesh(const char* filepath, cardata& car, int& v_counter, int& f_counter, int group_id) {
+    FILE* f = fopen(filepath, "r");
+    if (!f) {
+        printf("error loading mesh: %s\n", filepath);
+        return false;
+    }
+
+    std::vector<ObjVertex> temp_vertices;
+    std::vector<ObjUV> temp_uvs;
+    std::map<std::pair<int, int>, int> corner_map; // (v, vt) -> index v car.vertices
+
+    char line[1024];
+    while (fgets(line, sizeof(line), f)) {
+        if (strncmp(line, "v ", 2) == 0) {
+            ObjVertex v;
+            sscanf(line, "v %f %f %f", &v.x, &v.y, &v.z);
+            temp_vertices.push_back(v);
+        }
+        else if (strncmp(line, "vt ", 3) == 0) {
+            ObjUV uv;
+            sscanf(line, "vt %f %f", &uv.u, &uv.v);
+            uv.v = 1.0f - uv.v;
+            temp_uvs.push_back(uv);
+        }
+        else if (strncmp(line, "f ", 2) == 0) {
+            std::vector<int> corner;
+            const char* p = line + 2;
+            char tok[128];
+            int used = 0;
+            bool ok = true;
+
+            while (sscanf(p, "%127s%n", tok, &used) == 1) {
+                p += used;
+
+                int vi, ti;
+                parse_corner(tok, vi, ti);
+                vi = resolve_idx(vi, (int)temp_vertices.size());
+                ti = resolve_idx(ti, (int)temp_uvs.size());
+                if (vi < 0) { ok = false; break; }
+
+                std::pair<int, int> key(vi, ti);
+                auto it = corner_map.find(key);
+
+                if (it != corner_map.end()) {
+                    corner.push_back(it->second);
+                } else {
+                    if (v_counter >= CAR_MAX_VERTICES) { ok = false; break; }
+
+                    car_vertex &cv = car.vertices[v_counter];
+                    cv.x = temp_vertices[vi].x;
+                    cv.y = temp_vertices[vi].y;
+                    cv.z = temp_vertices[vi].z;
+                    cv.group = group_id;
+                    cv.u = (ti >= 0) ? temp_uvs[ti].u : 0.0f;
+                    cv.v = (ti >= 0) ? temp_uvs[ti].v : 0.0f;
+                    cv.nx = 0.0f; cv.ny = 1.0f; cv.nz = 0.0f;
+
+                    corner_map[key] = v_counter;
+                    corner.push_back(v_counter);
+                    v_counter++;
+                }
+            }
+            if (!ok) continue;
+
+            // triangulace vějířem: (0,1,2), (0,2,3), ...
+            for (int k = 1; k + 1 < (int)corner.size(); k++) {
+                if (f_counter >= CAR_MAX_POLY) break;
+
+                face &cf = car.faces[f_counter];
+                cf.vertices[0] = corner[0];
+                cf.vertices[1] = corner[k];
+                cf.vertices[2] = corner[k + 1];
+
+                car_vertex &a = car.vertices[cf.vertices[0]];
+                car_vertex &b = car.vertices[cf.vertices[1]];
+                car_vertex &c = car.vertices[cf.vertices[2]];
+
+                float ax = b.x - a.x, ay = b.y - a.y, az = b.z - a.z;
+                float bx = c.x - a.x, by = c.y - a.y, bz = c.z - a.z;
+                float nx = ay * bz - az * by;
+                float ny = az * bx - ax * bz;
+                float nz = ax * by - ay * bx;
+                float length = sqrt(nx * nx + ny * ny + nz * nz);
+                if (length > 0.0001f) {
+                    cf.nx = nx / length; cf.ny = ny / length; cf.nz = nz / length;
+                } else {
+                    cf.nx = 0.0f; cf.ny = 1.0f; cf.nz = 0.0f;
+                }
+                f_counter++;
+            }
+        }
+    }
+
+    fclose(f);
+    return true;
+}
+
 void load_car_mesh(cardata& car) {
     printf("loading car mesh %s...\n", car_name.c_str());
     int v_counter = 0;
     int f_counter = 0;
 
-    char files[MAX_GROUPS][256];
-    for (int g = 0; g < MAX_GROUPS; g++)
-        snprintf(files[g], sizeof(files[g]), "assets/cars/%s/mesh_g%d.obj", car_name.c_str(), g + 1);
-
+    // 1. Načtení textur
     char path[256];
     if (selected_skin_variant == 0) {
         snprintf(path, sizeof(path), "assets/cars/%s/texture.png", car_name.c_str());
     } else {
-        snprintf(path, sizeof(path), "assets/cars/%s/texture%d.png",
-            car_name.c_str(), selected_skin_variant);
+        snprintf(path, sizeof(path), "assets/cars/%s/texture%d.png", car_name.c_str(), selected_skin_variant);
     }
     car.texture = load_texture_PNG(path);
+
     if (selected_skin_variant == 0) {
         snprintf(path, sizeof(path), "assets/cars/%s/roughness.png", car_name.c_str());
     } else {
-        snprintf(path, sizeof(path), "assets/cars/%s/roughness%d.png",
-            car_name.c_str(), selected_skin_variant);
+        snprintf(path, sizeof(path), "assets/cars/%s/roughness%d.png", car_name.c_str(), selected_skin_variant);
     }
     car.roughness = load_texture_PNG(path);
     if (!car.roughness) { car.roughness = texture; }
-    sprintf(path, "assets/cars/%s/specular.png", car_name.c_str());
+
+    snprintf(path, sizeof(path), "assets/cars/%s/specular.png", car_name.c_str());
     car.specular = load_texture_PNG(path);
     if (!car.specular) { car.specular = texture; }
-    sprintf(path, "assets/cars/%s/metallic.png", car_name.c_str());
+
+    snprintf(path, sizeof(path), "assets/cars/%s/metallic.png", car_name.c_str());
     car.metallic = load_texture_PNG(path);
     if (!car.metallic) { car.metallic = texture; }
-    sprintf(path, "assets/cars/%s/normal.png", car_name.c_str());
+
+    snprintf(path, sizeof(path), "assets/cars/%s/normal.png", car_name.c_str());
     car.normal = load_texture_PNG(path);
     if (!car.normal) { car.normal = texture; }
 
+    // 2. Načtení karoserie (skupiny 0 až MAX_GROUPS - 1)
     for (int brnchv = 0; brnchv < MAX_GROUPS; brnchv++) {
         if (brnchv == 2) { continue; }
 
-        std::vector<ObjVertex> temp_vertices;
-        std::vector<ObjUV> temp_uvs;
-        std::map<std::pair<int, int>, int> corner_map;   // (v, vt) -> index v car.vertices
-                                                         // mapa je per soubor, indexy v OBJ jsou per soubor
+        char filepath[256];
+        snprintf(filepath, sizeof(filepath), "assets/cars/%s/mesh_g%d.obj", car_name.c_str(), brnchv + 1);
+        parse_obj_into_car_mesh(filepath, car, v_counter, f_counter, brnchv);
+    }
+    car.body_vertices_count = v_counter;
 
-        FILE* f = fopen(files[brnchv], "r");
-        if (!f) { printf("error loading car mesh for group %d\n", brnchv); continue; }
+    // 3. Načtení meshe kola a zkopírování pro každé kolo v car.wheels_count
+    if (car.wheels_count > 0) {
+        char wheel_path[256];
+        snprintf(wheel_path, sizeof(wheel_path), "assets/cars/%s/mesh_wheel.obj", car_name.c_str());
 
-        char line[1024];
-        while (fgets(line, sizeof(line), f)) {
-            if (strncmp(line, "v ", 2) == 0) {
-                ObjVertex v;
-                sscanf(line, "v %f %f %f", &v.x, &v.y, &v.z);
-                temp_vertices.push_back(v);
+        int base_v_start = v_counter;
+        int base_f_start = f_counter;
+
+        // První kolo naparsujeme ze souboru (group_id = -1 značí kolo)
+        if (parse_obj_into_car_mesh(wheel_path, car, v_counter, f_counter, -1)) {
+            int wheel_v_count = v_counter - base_v_start;
+            int wheel_f_count = f_counter - base_f_start;
+            // Uložení výchozí lokální pozice kola do weights[0..2] (před kopírováním ostatních kol)
+            for (int i = base_v_start; i < v_counter; i++) {
+                car_vertex& cv = car.vertices[i];
+                cv.weights[0] = cv.x;
+                cv.weights[1] = cv.y;
+                cv.weights[2] = cv.z;
             }
-            else if (strncmp(line, "vt ", 3) == 0) {
-                ObjUV uv;
-                sscanf(line, "vt %f %f", &uv.u, &uv.v);
-                uv.v = 1.0f - uv.v;
-                temp_uvs.push_back(uv);
-            }
-            else if (strncmp(line, "f ", 2) == 0) {
-                std::vector<int> corner;                  // indexy do car.vertices
-                const char* p = line + 2;
-                char tok[128];
-                int used = 0;
-                bool ok = true;
+            // Zápis rozsahů pro první kolo (index 0)
+            car.wheels[0].vertex_first = base_v_start;
+            car.wheels[0].vertex_last  = (wheel_v_count > 0) ? (v_counter - 1) : base_v_start;
 
-                while (sscanf(p, "%127s%n", tok, &used) == 1) {
-                    p += used;
-
-                    int vi, ti;
-                    parse_corner(tok, vi, ti);
-                    vi = resolve_idx(vi, (int)temp_vertices.size());
-                    ti = resolve_idx(ti, (int)temp_uvs.size());
-                    if (vi < 0) { ok = false; break; }
-
-                    std::pair<int, int> key(vi, ti);
-                    std::map<std::pair<int, int>, int>::iterator it = corner_map.find(key);
-
-                    if (it != corner_map.end()) {
-                        corner.push_back(it->second);
-                    } else {
-                        if (v_counter >= CAR_MAX_VERTICES) { ok = false; break; }   // uprav na svou konstantu
-
-                        car_vertex &cv = car.vertices[v_counter];
-                        cv.x = temp_vertices[vi].x;
-                        cv.y = temp_vertices[vi].y;
-                        cv.z = temp_vertices[vi].z;
-                        cv.group = brnchv;
-                        cv.u = (ti >= 0) ? temp_uvs[ti].u : 0.0f;
-                        cv.v = (ti >= 0) ? temp_uvs[ti].v : 0.0f;
-                        cv.nx = 0.0f; cv.ny = 1.0f; cv.nz = 0.0f;
-
-                        corner_map[key] = v_counter;
-                        corner.push_back(v_counter);
-                        v_counter++;
-                    }
+            // Pro ostatní kola (1 .. wheels_count - 1) už jen zkopírujeme vertexy a posuneme indexy ve faces
+            for (int w = 1; w < car.wheels_count; w++) {
+                if (v_counter + wheel_v_count > CAR_MAX_VERTICES || f_counter + wheel_f_count > CAR_MAX_POLY) {
+                    printf("[LOAD CAR MESH] Not enough vertex/poly capacity for wheel %d!\n", w);
+                    car.wheels[w].vertex_first = 0;
+                    car.wheels[w].vertex_last  = 0;
+                    break;
                 }
-                if (!ok) continue;
 
-                // triangulace vějířem: (0,1,2), (0,2,3), ...
-                for (int k = 1; k + 1 < (int)corner.size(); k++) {
-                    if (f_counter >= CAR_MAX_POLY) break;                          // uprav na svou konstantu
+                int dst_v_start = v_counter;
+                int v_offset = dst_v_start - base_v_start;
 
-                    face &cf = car.faces[f_counter];
-                    cf.vertices[0] = corner[0];
-                    cf.vertices[1] = corner[k];
-                    cf.vertices[2] = corner[k + 1];
-
-                    car_vertex &a = car.vertices[cf.vertices[0]];
-                    car_vertex &b = car.vertices[cf.vertices[1]];
-                    car_vertex &c = car.vertices[cf.vertices[2]];
-
-                    float ax = b.x - a.x, ay = b.y - a.y, az = b.z - a.z;
-                    float bx = c.x - a.x, by = c.y - a.y, bz = c.z - a.z;
-                    float nx = ay * bz - az * by;
-                    float ny = az * bx - ax * bz;
-                    float nz = ax * by - ay * bx;
-                    float length = sqrt(nx * nx + ny * ny + nz * nz);
-                    if (length > 0.0001f) {
-                        cf.nx = nx / length; cf.ny = ny / length; cf.nz = nz / length;
-                    } else {
-                        cf.nx = 0.0f; cf.ny = 1.0f; cf.nz = 0.0f;
-                    }
-                    f_counter++;
+                // Kopie vertexů
+                for (int i = 0; i < wheel_v_count; i++) {
+                    car.vertices[v_counter++] = car.vertices[base_v_start + i];
                 }
+
+                // Kopie trojúhelníků s posunutými indexy na novou kopii vertexů
+                for (int i = 0; i < wheel_f_count; i++) {
+                    face cf = car.faces[base_f_start + i];
+                    cf.vertices[0] += v_offset;
+                    cf.vertices[1] += v_offset;
+                    cf.vertices[2] += v_offset;
+                    car.faces[f_counter++] = cf;
+                }
+
+                car.wheels[w].vertex_first = dst_v_start;
+                car.wheels[w].vertex_last  = (wheel_v_count > 0) ? (v_counter - 1) : dst_v_start;
             }
         }
-        fclose(f);
     }
 
     car.faces_count = f_counter;
     car.vertices_count = v_counter;
-    printf("[LOAD CAR MESH] loaded %d faces and %d vertices\n", f_counter, v_counter);
-}
-int merge_duplicate_vertices(cardata& car, float eps = 1e-5f) {
-    typedef std::tuple<long long, long long, long long, int> Key;
-    std::map<Key, int> seen;                       // pozice+skupina -> nový index
-    std::vector<int> remap(car.vertices_count, -1);
-
-    int newCount = 0;
-    for (int i = 0; i < car.vertices_count; i++) {
-        car_vertex &v = car.vertices[i];
-
-        Key key(llroundf(v.x / eps),
-                llroundf(v.y / eps),
-                llroundf(v.z / eps),
-                v.group);
-
-        std::map<Key, int>::iterator it = seen.find(key);
-        if (it != seen.end()) {
-            remap[i] = it->second;                 // duplicita -> použij existující
-        } else {
-            remap[i] = newCount;
-            seen[key] = newCount;
-            // newCount <= i, takže přepsání na místě je bezpečné
-            if (newCount != i) car.vertices[newCount] = car.vertices[i];
-            newCount++;
-            printf("[MERGE] Vertex %d kept as new index %d\n", i, newCount - 1);
-        }
-    }
-
-    // přepiš indexy ve facech
-    for (int i = 0; i < car.faces_count; i++) {
-        face &f = car.faces[i];
-        for (int k = 0; k < 3; k++) {
-            int idx = f.vertices[k];
-            if (idx >= 0 && idx < (int)remap.size()) f.vertices[k] = remap[idx];
-        }
-    }
-
-    int removed = car.vertices_count - newCount;
-    car.vertices_count = newCount;
-    return removed;                                // kolik vertexů zmizelo
-}
-void merge_duplicate_vertices_all() {
-    for (int i = 0; i < cars.size(); i++) merge_duplicate_vertices(cars[i]);
+    printf("[LOAD CAR MESH] loaded %d faces and %d vertices (including %d wheels)\n",
+           f_counter, v_counter, car.wheels_count);
 }
 void smooth_normals_car(cardata& car) {
     // 1. vynuluj normály vertexů
@@ -641,7 +667,6 @@ void smooth_normals_car(cardata& car) {
     }
 }
 void recalculate_normals() {
-    // merge_duplicate_vertices_all();
     for (int mlem=0;mlem<cars.size();mlem++){
         cardata& car=cars[mlem];
         // car.flat_shading=false; //debug
@@ -716,6 +741,10 @@ void reset_vehicle(cardata& car){
         car.faces[i].vertices[1]=0;
         car.faces[i].vertices[2]=0;
     }
+    for (int i=0;i<MAX_WHEELS;i++){
+        car.wheels[i]={};
+    }
+    car.wheels_count=0;
     printf("reset vehicle done\n");
 }
 void find_volume_count(cardata& car) {
@@ -803,7 +832,7 @@ void change_driving_car_vars(){
 }
 void calculate_car_deformation_1(cardata& car) {
     for (j=0;j<MAX_GROUPS;j++){
-        for (int i = 0; i < car.vertices_count; i++) {
+        for (int i = 0; i < car.body_vertices_count; i++) {
             car_vertex &vv = car.vertices[i];
             if (vv.group==j){
                 Vec3 vPos = {vv.x, vv.y, vv.z};
@@ -870,7 +899,7 @@ void calculate_car_deformation_1(cardata& car) {
     }
 }
 void update_car_mesh_1(cardata& car) {
-    for (int i = 0; i < car.vertices_count; i++) {
+    for (int i = 0; i < car.body_vertices_count; i++) {
         car_vertex &vv = car.vertices[i];
         if (vv.fyz_ref_points[0] < 0 || vv.fyz_ref_points[0] >= car.points_count ||
             vv.fyz_ref_points[1] < 0 || vv.fyz_ref_points[1] >= car.points_count ||
@@ -1113,7 +1142,7 @@ void discoverVehicles() {
 }
 void calculate_car_deformation_2(cardata& car) {
     for (int j=0; j<MAX_GROUPS; j++) {
-        for (int i = 0; i < car.vertices_count; i++) {
+        for (int i = 0; i < car.body_vertices_count; i++) {
             car_vertex &vv = car.vertices[i];
             if (vv.group == j) {
                 Vec3 vPos = {vv.x, vv.y, vv.z};
@@ -1283,7 +1312,7 @@ void update_car_mesh_2(cardata& car) {
     car.rot_y=get_car_rotation_y(car);
     car.rot_x=get_car_rotation_x(car);
     car.rot_z=get_car_rotation_z(car);
-    for (int i = 0; i < car.vertices_count; i++) {
+    for (int i = 0; i < car.body_vertices_count; i++) {
         car_vertex &vv = car.vertices[i];
         if (vv.fyz_ref_points[0]==-1 || vv.fyz_ref_points[1]==-1 ||vv.fyz_ref_points[2]==-1){continue;}
         point &pA = car.points[vv.fyz_ref_points[0]];
@@ -1311,7 +1340,7 @@ void update_car_mesh_2(cardata& car) {
     }
 }
 void calculate_car_deformation_0(cardata& car){
-    for (i=0;i<car.vertices_count;i++){
+    for (i=0;i<car.body_vertices_count;i++){
         car_vertex& v=car.vertices[i];
         Vec3 v_pos={v.x, v.y, v.z};
         float best_dist=1e15f;
@@ -1329,7 +1358,7 @@ void calculate_car_deformation_0(cardata& car){
     }
 }
 void update_car_mesh_0(cardata& car){
-    for (i=0;i<car.vertices_count;i++){
+    for (i=0;i<car.body_vertices_count;i++){
         car_vertex& v=car.vertices[i];
         point& p=car.points[v.fyz_ref_points[0]];
         v.x=p.x;
@@ -1364,9 +1393,87 @@ void calculate_car_deformation(){
         }
     }
 }
+void update_car_wheel_mesh(cardata& car) {
+    for (int wi = 0; wi < car.wheels_count; wi++) {
+        const wheel& w = car.wheels[wi];
+        if (w.vertex_last <= w.vertex_first) continue;
+
+        // Střed kola jako průměrná pozice p1 a p2 (pokud už to nemáš přímo v w.hubCenter)
+        point p1=car.points[w.p1];
+        point p2=car.points[w.p2];
+        Vec3 center = {(p1.x+p2.x)/2.0f,(p1.y+p2.y)/2.0f,(p1.z+p2.z)/2.0f};
+        Vec3 upDir = v_mul(w.downDir, -1.0f);
+
+        float cosRot = std::cos(w.rotationAngle);
+        float sinRot = std::sin(w.rotationAngle);
+        float tireHeight = std::max(w.radius - w.rimRadius, 1e-4f);
+        int rayCount = std::min(w.rayCount, wheel::MAX_RAYS);
+
+        float rayDefl[wheel::MAX_RAYS];
+        for (int r = 0; r < rayCount; r++) {
+            if (w.rayHits[r].hit) {
+                float dist = v_dot(v_sub(w.rayHits[r].contactPoint, center), w.rayHits[r].rayDir);
+                rayDefl[r] = std::max(0.0f, w.radius - dist);
+            } else {
+                rayDefl[r] = 0.0f;
+            }
+        }
+
+        for (int i = w.vertex_first; i <= w.vertex_last; i++) {
+            car_vertex& cv = car.vertices[i];
+
+            // Výchozí lokální pozice (poklice = +Y, poloměr = X-Z)
+            float lx = cv.weights[0];
+            float ly = cv.weights[1];
+            float lz = cv.weights[2];
+
+            // 1. Rotace kolem lokální osy Y (v rovině X-Z)
+            float rotX = lx * cosRot - lz * sinRot;
+            float rotZ = lx * sinRot + lz * cosRot;
+            float r = std::sqrt(rotX * rotX + rotZ * rotZ);
+
+            float defl = 0.0f;
+            float bulge = 0.0f;
+
+            // 2. Deformace pneumatiky podle raycastů
+            if (r > w.rimRadius && w.activeContacts > 0) {
+                float tireFactor = std::min(std::max((r - w.rimRadius) / tireHeight, 0.0f), 1.0f);
+                Vec3 radialWorld = v_norm(v_add(v_mul(upDir, rotX), v_mul(w.forwardDir, rotZ)));
+
+                for (int ri = 0; ri < rayCount; ri++) {
+                    if (rayDefl[ri] <= 0.0f) continue;
+
+                    float alignment = v_dot(radialWorld, w.rayHits[ri].rayDir);
+                    if (alignment > 0.75f) {
+                        float weight = (alignment - 0.75f) / 0.25f;
+                        defl = std::max(defl, rayDefl[ri] * weight * tireFactor);
+                    }
+                }
+                bulge = defl * 0.35f * std::sin(tireFactor * 3.14159265f);
+            }
+
+            // 3. Aplikace stlačení (X, Z) a vyboulení bočnice do stran (Y)
+            float scaleR = (r > 1e-5f) ? ((r - defl) / r) : 1.0f;
+            float finalX = rotX * scaleR;
+            float finalY = ly + ((ly >= 0.0f) ? bulge : -bulge);
+            float finalZ = rotZ * scaleR;
+
+            // 4. Převod do světových souřadnic (lokální Y jde podél osy nápravy axleDir)
+            Vec3 worldPos = v_add(center,
+                            v_add(v_mul(w.axleDir, finalY),
+                            v_add(v_mul(upDir, finalX),
+                                  v_mul(w.forwardDir, finalZ))));
+
+            cv.x = worldPos.x;
+            cv.y = worldPos.y;
+            cv.z = worldPos.z;
+        }
+    }
+}
 void update_car_mesh(){
     for (int mlem=0;mlem<cars.size();mlem++){
         cardata& car=cars[mlem];
+        update_car_wheel_mesh(car);
         if (car.deformation_system==0){
             update_car_mesh_0(car);
         } else if (car.deformation_system==1){
@@ -1462,8 +1569,8 @@ void update_car_mesh(){
                 }
             }
 
-            car.vertex_strain.resize(car.vertices_count, 0.0f);
-            for (int vertex_index=0; vertex_index<car.vertices_count; vertex_index++){
+            car.vertex_strain.resize(car.body_vertices_count, 0.0f);
+            for (int vertex_index=0; vertex_index<car.body_vertices_count; vertex_index++){
                 const car_vertex& vertex=car.vertices[vertex_index];
                 car.vertex_strain[vertex_index]=0.0f;
                 float weighted_strain=0.0f;

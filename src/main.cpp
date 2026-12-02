@@ -418,7 +418,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 			game_start=(float)SDL_GetTicks64()/1000.0f;
 			printf("starting game\n");
 			pause_zaloha=paused;
-			paused=false;
+			// paused=false;
 		}
 		log("render hud done, setting camera view");
 		if (in_car_mode!=0){
@@ -536,7 +536,7 @@ y_pos = cars[driving_car].pos_y
 				}
 			}
 		} else if (nextframe && menu_type==0){
-			step_simulation(1.0f/SIMULATION_FREQ);
+			step_simulation(1.0f/SIMULATION_FREQ*collision_skip_rate);
 		}
 		process_times[5] = SDL_GetTicks64() - last_t;
 		last_t = SDL_GetTicks64();

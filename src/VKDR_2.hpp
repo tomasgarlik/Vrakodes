@@ -58,6 +58,9 @@ inline Mat4 m_mul(const Mat4& a,const Mat4& b){
         r.m[j*4+i]+=a.m[k*4+i]*b.m[j*4+k];
     return r;
 }
+inline Mat4 m_mul(const Mat4& a, const Mat4& b, const Mat4& c) {
+    return m_mul(m_mul(a, b), c);
+}
 inline Mat4 m_perspective(float fov,float asp,float n,float f){
     Mat4 r={0}; float t=tanf(fov*0.5f*PI/180.0f);
     r.m[0]=1/(asp*t); r.m[5]=1/t; r.m[10]=(f+n)/(n-f); r.m[11]=-1; r.m[14]=2*f*n/(n-f);
@@ -71,6 +74,15 @@ inline Mat4 m_rotateX(float a){
 inline Mat4 m_rotateY(float a){
     Mat4 r=m_identity(); float rad=a*PI/180.0f;
     r.m[0]=cosf(rad);r.m[2]=-sinf(rad);r.m[8]=sinf(rad);r.m[10]=cosf(rad); return r;
+}
+inline Mat4 m_rotateZ(float a) {
+    Mat4 r = m_identity();
+    float rad = a * PI / 180.0f;
+    float c = cosf(rad);
+    float s = sinf(rad);
+    r.m[0] = c;  r.m[1] = s;
+    r.m[4] = -s; r.m[5] = c;
+    return r;
 }
 inline Mat4 m_ortho(float l,float r,float b,float t,float n,float f){
     Mat4 m={0};
@@ -815,7 +827,7 @@ void VKDR2_render_fancy(){
     float sypos=(float)((int)(y_pos/shadow_jump))*shadow_jump;
     float szpos=(float)((int)(z_pos/shadow_jump))*shadow_jump;
     rl("1");
-    Mat4 view=m_mul(m_rotateX(-y_rot),m_mul(m_rotateY(x_rot+90.0f),m_translate(-x_pos,-y_pos,-z_pos)));
+    Mat4 view=m_mul(m_rotateX(-y_rot),m_mul(m_rotateZ(z_rot), m_mul(m_rotateY(x_rot+90.0f),m_translate(-x_pos,-y_pos,-z_pos))));
     Mat4 proj=m_perspective(FOV,(float)WIDTH/HEIGHT,NEAR,FAR_DISTANCE);
     rl("2");
 
@@ -939,7 +951,7 @@ void VKDR2_render(){
     float sypos=(float)((int)(y_pos/shadow_jump))*shadow_jump;
     float szpos=(float)((int)(z_pos/shadow_jump))*shadow_jump;
     rl("1");
-    Mat4 view=m_mul(m_rotateX(-y_rot),m_mul(m_rotateY(x_rot+90.0f),m_translate(-x_pos,-y_pos,-z_pos)));
+    Mat4 view=m_mul(m_rotateX(-y_rot),m_mul(m_rotateZ(z_rot),m_mul(m_rotateY(x_rot+90.0f),m_translate(-x_pos,-y_pos,-z_pos))));
     Mat4 proj=m_perspective(FOV,(float)WIDTH/HEIGHT,NEAR,FAR_DISTANCE);
 #ifdef BLENDER_BUILD
     if (blender_external_camera) {
@@ -1012,7 +1024,7 @@ void VKDR2_render(){
 glDepthMask(GL_FALSE); glDisable(GL_DEPTH_TEST);
 glUseProgram(progSkybox);
 {
-    Mat4 skyView = m_mul(m_rotateX(-y_rot), m_rotateY(x_rot + 90.0f));
+    Mat4 skyView = m_mul(m_rotateZ(z_rot), m_rotateX(-y_rot), m_rotateY(x_rot + 90.0f));
     Mat4 skyVP = m_mul(proj, skyView);
     Mat4 invSkyVP = m_inverse(skyVP);
     glUniformMatrix4fv(uInvVP_skybox, 1, GL_FALSE, invSkyVP.m);

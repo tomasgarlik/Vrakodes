@@ -421,6 +421,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 			// paused=false;
 		}
 		log("render hud done, setting camera view");
+		z_rot=0.0f;
 		if (in_car_mode!=0){
 			if (in_car_mode==1){
 				float target_x_rot = -get_car_rotation_y(cars[driving_car]) * RAD_DEG - 270.0f;
@@ -443,62 +444,12 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 					y_pos=get_heightmap_height(x_pos,z_pos)+0.2f;
 				}
 			} else if (in_car_mode==2){
-				float target_x_rot = -get_car_rotation_y(cars[driving_car]) * RAD_DEG - 270.0f;
-				float rot_smoothness = 10.0f/fps; // 0.05 = plynulé, 1.0 = okamžité (locked)
-				float max_sync_limit = 30.0f; // Maximální povolený rozdíl ve stupních
-				float diff = target_x_rot - smooth_x_rot;
-				while (diff < -180.0f) diff += 360.0f;
-				while (diff > 180.0f)  diff -= 360.0f;
-				if (diff > max_sync_limit)  diff = max_sync_limit;
-				if (diff < -max_sync_limit) diff = -max_sync_limit;
-				smooth_x_rot += diff * rot_smoothness;
-				x_rot = smooth_x_rot; // Tady to přepíšeme, aby zbytek tvého kódu fungoval
-
-
-				float target_y_rot = -get_raw_car_rotation_x(cars[driving_car]) * RAD_DEG - 270.0f;
-				diff = target_y_rot - smooth_y_rot;
-				while (diff < -180.0f) diff += 360.0f;
-				while (diff > 180.0f)  diff -= 360.0f;
-				if (diff > max_sync_limit)  diff = max_sync_limit;
-				if (diff < -max_sync_limit) diff = -max_sync_limit;
-				smooth_y_rot += diff * rot_smoothness;
-				y_rot = -smooth_y_rot+90.0f;
-
-
-				// z_pos = cars[driving_car].pos_z +	(sin(-x_rot / RAD_DEG) * -cars[driving_car].vcab.x)+
-				// 									(sin((-x_rot-90.0f) / RAD_DEG) * -cars[driving_car].vcab.z);
-
-				// x_pos = cars[driving_car].pos_x -	(cos(x_rot / RAD_DEG) * -cars[driving_car].vcab.x)+
-				// 									(cos((x_rot-90.0f) / RAD_DEG) * -cars[driving_car].vcab.z);
-
-				// y_pos = cars[driving_car].pos_y + cars[driving_car].vcab.y;
-
-				float yaw   =  x_rot / RAD_DEG;
-float pitch = -y_rot / RAD_DEG;
-
-float cx = -cars[driving_car].vcab.x;
-float cy =  cars[driving_car].vcab.y;
-float cz = -cars[driving_car].vcab.z;
-
-z_pos = cars[driving_car].pos_z
-      + sin(-x_rot / RAD_DEG)      * cx
-      + sin((-x_rot - 90.0f) / RAD_DEG) * cz * cos(pitch)
-      + sin(pitch) * cy;           // pitch tilts z toward y
-
-x_pos = cars[driving_car].pos_x
-      - cos(x_rot / RAD_DEG)       * cx
-      + cos((x_rot - 90.0f) / RAD_DEG)  * cz * cos(pitch)
-      + 0;                         // pitch doesn't affect x directly
-
-y_pos = cars[driving_car].pos_y
-      + cy
-      + cz * sin(pitch);           // forward offset tilts up/down with pitch
-				if (y_pos<get_heightmap_height(x_pos,z_pos)+0.2f){
-					y_pos=get_heightmap_height(x_pos,z_pos)+0.2f;
-				}
-
-
-				
+				update_first_person_camera(
+					cars[driving_car], fps,
+					smooth_fwd, smooth_up,
+					x_rot, y_rot, z_rot,
+					x_pos, y_pos, z_pos
+				);
 			}
 
 		}

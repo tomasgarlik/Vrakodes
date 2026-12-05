@@ -44,41 +44,131 @@ float get_car_rotation_y(cardata& car) {
 
     return angle; // Výsledek v radiánech (-PI až PI)
 }
-float get_raw_car_rotation_x(cardata& car) {
+
+struct CarAngles {
+    float yaw;
+    float pitch;
+    float roll;
+};
+
+inline Vec3 vec3_sub(Vec3 a, Vec3 b) {
+    return { a.x - b.x, a.y - b.y, a.z - b.z };
+}
+
+inline Vec3 vec3_cross(Vec3 a, Vec3 b) {
+    return {
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x
+    };
+}
+
+inline Vec3 vec3_normalize(Vec3 v) {
+    float len = sqrtf(v.x * v.x + v.y * v.y + v.z * v.z);
+    if (len > 0.0001f) {
+        return { v.x / len, v.y / len, v.z / len };
+    }
+    return { 0.0f, 0.0f, 0.0f };
+}
+
+inline float wrap_angle_deg(float angle) {
+    while (angle < -180.0f) angle += 360.0f;
+    while (angle >  180.0f) angle -= 360.0f;
+    return angle;
+}
+
+// Exponenciální dolní propust (odfiltruje vysokofrekvenční otřesy)
+inline float smooth_angle_deg(float current, float target, float cutoff_hz, float dt) {
+    float alpha = 1.0f - expf(-cutoff_hz * dt);
+    float diff = wrap_angle_deg(target - current);
+    return current + diff * alpha;
+}
+struct CarPose {
+    Vec3 right;
+    Vec3 up;
+    Vec3 fwd;
+    CarAngles angles;
+};
+
+CarPose get_car_pose(cardata& car) {
     point &pLF = car.points[car.wheel_LF];
     point &pRF = car.points[car.wheel_RF];
     point &pLB = car.points[car.wheel_LB];
     point &pRB = car.points[car.wheel_RB];
     point &pUp = car.points[car.up_point];
 
-    float frontY = (pLF.y + pRF.y) * 0.5f;
-    float frontZ = (pLF.z + pRF.z) * 0.5f;
+    Vec3 front  = { (pLF.x + pRF.x) * 0.5f, (pLF.y + pRF.y) * 0.5f, (pLF.z + pRF.z) * 0.5f };
+    Vec3 back   = { (pLB.x + pRB.x) * 0.5f, (pLB.y + pRB.y) * 0.5f, (pLB.z + pRB.z) * 0.5f };
+    Vec3 center = { (front.x + back.x) * 0.5f, (front.y + back.y) * 0.5f, (front.z + back.z) * 0.5f };
+    Vec3 rawUp  = { pUp.x - center.x, pUp.y - center.y, pUp.z - center.z };
 
-    float backY  = (pLB.y + pRB.y) * 0.5f;
-    float backZ  = (pLB.z + pRB.z) * 0.5f;
+    // 1. Ortogonální báze auta (right míří skutečně doprava)
+    Vec3 fwd   = vec3_normalize(vec3_sub(front, back));
+    Vec3 right = vec3_normalize(vec3_cross(rawUp, fwd));
+    Vec3 up    = vec3_cross(fwd, right);
 
-    float centerY = (frontY + backY) * 0.5f;
-    float centerZ = (frontZ + backZ) * 0.5f;
+    CarPose pose;
+    pose.right = right;
+    pose.up    = up;
+    pose.fwd   = fwd;
 
-    // Forward direction vector (in YZ plane)
-    float dirY = frontY - backY;
-    float dirZ = frontZ - backZ;
+    // 2. Úhly pro OpenGL
+    pose.angles.yaw   = -get_car_rotation_y(car) * RAD_DEG - 270.0f;
+    pose.angles.pitch =  atan2f(fwd.y, sqrtf(fwd.x * fwd.x + fwd.z * fwd.z)) * RAD_DEG;
+    pose.angles.roll  =  atan2f(right.y, up.y) * RAD_DEG; // Bez mínusu -> naklání se s autem
 
-    // Vector from center to up point
-    float upY = pUp.y - centerY;
-    float upZ = pUp.z - centerZ;
+    return pose;
+}
+inline Vec3 vec3_lerp(Vec3 a, Vec3 b, float t) {
+    return {
+        a.x + (b.x - a.x) * t,
+        a.y + (b.y - a.y) * t,
+        a.z + (b.z - a.z) * t
+    };
+}
 
-    // 2D cross product: tells us which side the up point is on
-    // cross = dirZ * upY - dirY * upZ
-    float cross = dirZ * upY - dirY * upZ;
+// Místo float smooth_x_rot, smooth_y_rot, smooth_z_rot si drž stav:
+// Vec3 smooth_fwd = {0, 0, 1};
+// Vec3 smooth_up  = {0, 1, 0};
 
-    float angle = atan2f(dirY, dirZ);
+void update_first_person_camera(
+    cardata& car,
+    float fps,
+    Vec3& smooth_fwd, Vec3& smooth_up,
+    float& x_rot, float& y_rot, float& z_rot,
+    float& x_pos, float& y_pos, float& z_pos
+) {
+    float dt = 1.0f / fmaxf(fps, 1.0f);
+    CarPose pose = get_car_pose(car);
 
-    // If cross is negative, the up point is on the wrong side — flip
-    if (cross < 0.0f)
-        angle += PI;
+    float cutoff_hz = 10.0f; // vyšší hodnota = ostřejší reakce
+    float alpha = 1.0f - expf(-cutoff_hz * dt);
 
-    return angle;
+    // 1. Filtrace přímo v 3D prostoru (žádné skoky o 180°)
+    smooth_fwd = vec3_normalize(vec3_lerp(smooth_fwd, pose.fwd, alpha));
+    smooth_up  = vec3_normalize(vec3_lerp(smooth_up,  pose.up,  alpha));
+
+    // Re-ortogonalizace, aby vektory zůstaly přesně kolmé
+    Vec3 smooth_right = vec3_normalize(vec3_cross(smooth_up, smooth_fwd));
+    smooth_up = vec3_cross(smooth_fwd, smooth_right);
+
+    // 2. Extrakce Eulerových úhlů až ze společné vyfiltrované báze
+    float horiz = sqrtf(smooth_fwd.x * smooth_fwd.x + smooth_fwd.z * smooth_fwd.z);
+    x_rot = -atan2f(smooth_fwd.x, smooth_fwd.z) * RAD_DEG - 270.0f;
+    y_rot =  atan2f(smooth_fwd.y, horiz) * RAD_DEG;
+    z_rot = atan2f(smooth_right.y, smooth_up.y) * RAD_DEG;
+
+    // 3. Pozice kamery (zůstává stejná)
+    float side_offset    =  car.vcab.x;
+    float up_offset      =  car.vcab.y;
+    float forward_offset = -car.vcab.z;
+
+    x_pos = car.pos_x + pose.right.x * side_offset + pose.up.x * up_offset + pose.fwd.x * forward_offset;
+    y_pos = car.pos_y + pose.right.y * side_offset + pose.up.y * up_offset + pose.fwd.y * forward_offset;
+    z_pos = car.pos_z + pose.right.z * side_offset + pose.up.z * up_offset + pose.fwd.z * forward_offset;
+
+    float min_h = get_heightmap_height(x_pos, z_pos) + 0.2f;
+    if (y_pos < min_h) y_pos = min_h;
 }
 int load_car_tetrahedra(cardata& car, const char* filename) {
     FILE* f = fopen(filename, "rb");

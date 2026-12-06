@@ -243,7 +243,6 @@ void lh(std::string text){
     // log(text);
 }
 float get_heightmap_pixel(int x, int z, float x_shift=0.0f, float z_shift=0.0f) {
-    lh("p1");
     // 1. Ošetření posunu (shiftu)
     x += (int)x_shift;
     z += (int)z_shift;

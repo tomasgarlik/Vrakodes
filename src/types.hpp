@@ -343,32 +343,6 @@ struct RoadDebugSegment {
     Vec3 a;
     Vec3 b;
 };
-
-typedef struct {
-	collision_box collision_boxes[500];
-	std::vector<int> objects;
-	std::vector<Vec3> object_poses;
-	int collision_boxes_count;
-	std::vector<std::vector<float>> heightmap;
-	std::vector<std::vector<uint8_t>> heightmap_tex;
-	int magic = 0xDEADBEEF;
-	bool loaded;
-	bool generated;
-	bool permanent;
-	int pres;
-	int tex_pres;
-} chunk;
-struct TerrainVertex {
-    float x, y, z;
-    float nx, ny, nz;
-    float u, v;
-};
-struct TerrainChunk {
-    GLuint vbo;
-    GLuint ebo;
-    GLsizei indexCount;
-};
-TerrainChunk terrainChunks[10];
 struct mesh {
 	std::vector<ObjVertex> vertices;
 	std::vector<ObjNormal> normals;
@@ -395,6 +369,35 @@ struct MeshBuffer {
     bool castsShadow = true;
 	GLuint vertexCount = 0; //not used
 };
+typedef struct {
+	collision_box collision_boxes[500];
+	std::vector<int> objects;
+	std::vector<Vec3> object_poses;
+	int collision_boxes_count;
+	std::vector<std::vector<float>> heightmap;
+	std::vector<std::vector<uint8_t>> heightmap_tex;
+	std::vector<mesh> static_objects;
+	std::vector<MeshBuffer> staticBuffers;
+	int lod=0;
+	int magic = 0xDEADBEEF;
+	bool loaded;
+	bool generated;
+	bool permanent;
+	int pres;
+	int tex_pres;
+	bool shall_render=true; //false if the chunk is behind the camera and shoud not be rendered
+} chunk;
+struct TerrainVertex {
+    float x, y, z;
+    float nx, ny, nz;
+    float u, v;
+};
+struct TerrainChunk {
+    GLuint vbo;
+    GLuint ebo;
+    GLsizei indexCount;
+};
+TerrainChunk terrainChunks[10];
 struct RoadTarget {
     Vec3 start;
     Vec3 end;

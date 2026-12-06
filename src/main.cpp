@@ -286,7 +286,6 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				if (selected_map==0){
 					tex_pres=1;
 					render_distance=300.0f;
-					rerender_interval=0.7f;
 				}
 				obj_textures_count=0;
 				objects.clear();
@@ -302,7 +301,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				}
 				// gen_heightmap();
 				gen_map_other();
-				update_static_objects();
+				// update_static_objects();
 				load_textures();
 				generate_map=false;
 				if (selected_map==2){
@@ -454,6 +453,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 
 		}
 		log("done");
+		check_for_chunk_visible();
 		render();
 		render_imgui();
 		log("swapwindow");

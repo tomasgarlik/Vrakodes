@@ -495,18 +495,18 @@
     {"p1":92,"p2":103,"group":1,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":92,"p2":99,"group":1,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":92,"p2":100,"group":1,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":93,"p2":100,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
-    {"p1":93,"p2":99,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
-    {"p1":93,"p2":103,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
-    {"p1":93,"p2":104,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
+    {"p1":93,"p2":100,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
+    {"p1":93,"p2":99,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
+    {"p1":93,"p2":103,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
+    {"p1":93,"p2":104,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
     {"p1":90,"p2":105,"group":1,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":90,"p2":101,"group":1,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":90,"p2":98,"group":1,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":90,"p2":102,"group":1,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":91,"p2":102,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
-    {"p1":91,"p2":98,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
-    {"p1":91,"p2":101,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
-    {"p1":91,"p2":105,"group":8,"stiffness":100.000000,"damping":5.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
+    {"p1":91,"p2":102,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
+    {"p1":91,"p2":98,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":5,"snap":0,"comment":""},
+    {"p1":91,"p2":101,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
+    {"p1":91,"p2":105,"group":8,"stiffness":50.000000,"damping":2.000000,"elastic_margin":1.000000,"attribute":6,"snap":0,"comment":""},
     {"p1":77,"p2":102,"group":5,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":78,"p2":105,"group":5,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":78,"p2":102,"group":5,"stiffness":300.000000,"damping":7.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
@@ -1039,9 +1039,9 @@
 
   ],
   "objects": [
-    {"type":"wheel","properties":{"p1":93,"p2":92,"pTop":133, "radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04}},
-    {"type":"wheel","properties":{"p1":90,"p2":91,"pTop":132,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04}},
-    {"type":"wheel","properties":{"p1":97,"p2":96,"pTop":135,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04}},
-    {"type":"wheel","properties":{"p1":94,"p2":95,"pTop":134,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04}}
+    {"type":"wheel","properties":{"p1":93,"p2":92,"pTop":133,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}},
+    {"type":"wheel","properties":{"p1":90,"p2":91,"pTop":132,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}},
+    {"type":"wheel","properties":{"p1":97,"p2":96,"pTop":135,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}},
+    {"type":"wheel","properties":{"p1":94,"p2":95,"pTop":134,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}}
   ]
 }

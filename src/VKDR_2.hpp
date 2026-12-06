@@ -701,8 +701,8 @@ void __VKDR2_debug_draw(Mat4 vp) {
     glBindVertexArray(0);
     debug_data.clear(); // clear every frame
 }
-void VKDR2_MakeStaticBuffers(const std::vector<mesh>& objects){
-    staticBuffers.clear();
+void VKDR2_MakeStaticBuffers(chunk* c, const std::vector<mesh>& objects){
+    c->staticBuffers.clear();
     if(objects.empty()) return;
     std::map<std::pair<int,bool>,std::vector<const mesh*>> grouped;
     for(auto const &o:objects) grouped[{o.texture,o.castShadow}].push_back(&o);
@@ -735,7 +735,7 @@ void VKDR2_MakeStaticBuffers(const std::vector<mesh>& objects){
         glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,8*sizeof(float),(void*)(3*sizeof(float))); glEnableVertexAttribArray(1);
         glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,8*sizeof(float),(void*)(6*sizeof(float))); glEnableVertexAttribArray(2);
         glBindVertexArray(0);
-        staticBuffers.push_back(b);
+        c->staticBuffers.push_back(b);
     }
 }
 
@@ -802,10 +802,13 @@ void VKDR2_UpdateHUDTexture(SDL_Surface* surf){
 // Draw all geometry through an arbitrary program (depth pass etc.)
 static void drawAllGeometry(GLuint prog){
     GLint locM=glGetUniformLocation(prog,"m");
-    for(auto &b:staticBuffers){
-        if(!b.castsShadow) continue;
-        Mat4 model=m_identity(); glUniformMatrix4fv(locM,1,GL_FALSE,model.m);
-        glBindVertexArray(b.vao); glDrawArrays(GL_TRIANGLES,0,b.indexCount);
+    for (auto& p:chunks_with_static_buffers){
+        if (!chunks[p.first][p.second]->shall_render){continue;}
+        for(auto &b:chunks[p.first][p.second]->staticBuffers){
+            if(!b.castsShadow) continue;
+            Mat4 model=m_identity(); glUniformMatrix4fv(locM,1,GL_FALSE,model.m);
+            glBindVertexArray(b.vao); glDrawArrays(GL_TRIANGLES,0,b.indexCount);
+        }
     }
     if(debug.mode != DEBUG_JOINT_FORCE && debug.mode != DEBUG_JOINT_FORCE_PER_STIFFNESS){
         for(auto &car:cars){
@@ -885,17 +888,20 @@ void VKDR2_render_fancy(){
     // ----------------------------------------------------------
     // MAP pass — progMap_tech
     // ----------------------------------------------------------
-    if(!staticBuffers.empty()){
-        glUseProgram(progMap_tech);
-        glUniformMatrix4fv(uV_mapTech, 1, GL_FALSE, view.m);
-        glUniformMatrix4fv(uP_mapTech, 1, GL_FALSE, proj.m);
+    for (auto& p:chunks_with_static_buffers){
+        if (!chunks[p.first][p.second]->shall_render){continue;}
+        if(!chunks[p.first][p.second]->staticBuffers.empty()){
+            glUseProgram(progMap_tech);
+            glUniformMatrix4fv(uV_mapTech, 1, GL_FALSE, view.m);
+            glUniformMatrix4fv(uP_mapTech, 1, GL_FALSE, proj.m);
 
-        Mat4 model = m_identity();
-        glUniformMatrix4fv(uM_mapTech, 1, GL_FALSE, model.m);
+            Mat4 model = m_identity();
+            glUniformMatrix4fv(uM_mapTech, 1, GL_FALSE, model.m);
 
-        for(auto &b : staticBuffers){
-            glBindVertexArray(b.vao);
-            glDrawArrays(GL_TRIANGLES, 0, b.indexCount);
+            for(auto &b:chunks[p.first][p.second]->staticBuffers){
+                glBindVertexArray(b.vao);
+                glDrawArrays(GL_TRIANGLES, 0, b.indexCount);
+            }
         }
     }
 
@@ -1041,40 +1047,42 @@ glUseProgram(progSkybox);
     // No skybox reflections.
     // Texture units: 0=albedo  1=roughness  4=shadowMap
     // ----------------------------------------------------------
-    if(shader_level>=1 && !staticBuffers.empty()){
-        glUseProgram(prog3DMap);
-        glUniformMatrix4fv(uV_map,1,GL_FALSE,view.m);
-        glUniformMatrix4fv(uP_map,1,GL_FALSE,proj.m);
-        glUniform3f(uLPos_map,  lpos.x, lpos.y, lpos.z);
-        glUniform3f(uCamPos_map,x_pos, y_pos, z_pos);
-        glUniform1f(uAmbientStrength_map,light_ambient);
-        if(SHADOW_ENABLED){
-            glUniformMatrix4fv(uLightSpaceMatrix_map,1,GL_FALSE,cachedLightSpaceMatrix.m);
-            glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D,texShadow);
-        }
+    for (auto& p:chunks_with_static_buffers){
+        if (!chunks[p.first][p.second]->shall_render){continue;}
+        if(shader_level>=1 && !chunks[p.first][p.second]->staticBuffers.empty()){
+            glUseProgram(prog3DMap);
+            glUniformMatrix4fv(uV_map,1,GL_FALSE,view.m);
+            glUniformMatrix4fv(uP_map,1,GL_FALSE,proj.m);
+            glUniform3f(uLPos_map,  lpos.x, lpos.y, lpos.z);
+            glUniform3f(uCamPos_map,x_pos, y_pos, z_pos);
+            glUniform1f(uAmbientStrength_map,light_ambient);
+            if(SHADOW_ENABLED){
+                glUniformMatrix4fv(uLightSpaceMatrix_map,1,GL_FALSE,cachedLightSpaceMatrix.m);
+                glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D,texShadow);
+            }
 
-        for(auto &b:staticBuffers){
-            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,b.textureID  ?b.textureID  :generic_texture);
-            glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D,b.roughnessID?b.roughnessID:generic_texture);
-            glBindVertexArray(b.vao);
-            Mat4 model=m_identity(); glUniformMatrix4fv(uM_map,1,GL_FALSE,model.m);
-            glDrawArrays(GL_TRIANGLES,0,b.indexCount);
-        }
-    } else if (shader_level==0){
-        glUseProgram(prog3D0);
-        GLint uM0 = glGetUniformLocation(prog3D0,"m");
-        GLint uV0 = glGetUniformLocation(prog3D0,"v");
-        GLint uP0 = glGetUniformLocation(prog3D0,"pr");
-        glUniformMatrix4fv(uV0,1,GL_FALSE,view.m);
-        glUniformMatrix4fv(uP0,1,GL_FALSE,proj.m);
-        for(auto &b:staticBuffers){
-            glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,b.textureID?b.textureID:generic_texture);
-            glUniform1i(glGetUniformLocation(prog3D0,"texAlbedo"),0);
-            Mat4 model=m_identity(); glUniformMatrix4fv(uM0,1,GL_FALSE,model.m);
-            glBindVertexArray(b.vao); glDrawArrays(GL_TRIANGLES,0,b.indexCount);
+            for(auto &b:chunks[p.first][p.second]->staticBuffers){
+                glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,b.textureID  ?b.textureID  :generic_texture);
+                glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D,b.roughnessID?b.roughnessID:generic_texture);
+                glBindVertexArray(b.vao);
+                Mat4 model=m_identity(); glUniformMatrix4fv(uM_map,1,GL_FALSE,model.m);
+                glDrawArrays(GL_TRIANGLES,0,b.indexCount);
+            }
+        } else if (shader_level==0){
+            glUseProgram(prog3D0);
+            GLint uM0 = glGetUniformLocation(prog3D0,"m");
+            GLint uV0 = glGetUniformLocation(prog3D0,"v");
+            GLint uP0 = glGetUniformLocation(prog3D0,"pr");
+            glUniformMatrix4fv(uV0,1,GL_FALSE,view.m);
+            glUniformMatrix4fv(uP0,1,GL_FALSE,proj.m);
+            for(auto &b:chunks[p.first][p.second]->staticBuffers){
+                glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,b.textureID?b.textureID:generic_texture);
+                glUniform1i(glGetUniformLocation(prog3D0,"texAlbedo"),0);
+                Mat4 model=m_identity(); glUniformMatrix4fv(uM0,1,GL_FALSE,model.m);
+                glBindVertexArray(b.vao); glDrawArrays(GL_TRIANGLES,0,b.indexCount);
+            }
         }
     }
-
     // ----------------------------------------------------------
     // CAR pass — prog3DCar
     // Includes skybox reflections.

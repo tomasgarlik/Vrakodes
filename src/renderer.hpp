@@ -23,11 +23,11 @@ void get_gl_info(){
         VKDR2_get_gl_info();
     }
 }
-void makeStaticBuffers(std::vector<mesh> objects){
+void makeStaticBuffers(chunk* c,std::vector<mesh> objects){
     if (renderer==0){
         VKDR1_MakeStaticBuffers(objects);
     } else if (renderer==1){
-        VKDR2_MakeStaticBuffers(objects);
+        VKDR2_MakeStaticBuffers(c,objects);
     }
 }
 void create_car_buffers(){

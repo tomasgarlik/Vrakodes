@@ -282,9 +282,41 @@ void rotate_mesh(mesh* m, float rx, float ry, float rz)
         v.z = z;
     }
 }
-void add_center_lines_to_road(float width)
+void add_center_lines_to_road(int cx, int cz, float width)
 {
-    printf("adding center lines to roads...\n");
+    chunk* c = chunks[cx][cz];
+    if (!c) return;
+
+    float min_x = (float)(cx * CHUNK_SIZE) - width;
+    float max_x = (float)((cx + 1) * CHUNK_SIZE) + width;
+    float min_z = (float)(cz * CHUNK_SIZE) - width;
+    float max_z = (float)((cz + 1) * CHUNK_SIZE) + width;
+
+    // Test, zda úsečka (ax, az)-(bx, bz) leží uvnitř chunku nebo ho protíná
+    auto segment_hits_chunk = [&](float ax, float az, float bx, float bz) -> bool {
+        float t0 = 0.0f, t1 = 1.0f;
+        float sdx = bx - ax;
+        float sdz = bz - az;
+
+        auto clip = [&](float p, float q) -> bool {
+            if (fabsf(p) < 1e-6f) return q >= 0.0f;
+            float r = q / p;
+            if (p < 0.0f) {
+                if (r > t1) return false;
+                if (r > t0) t0 = r;
+            } else {
+                if (r < t0) return false;
+                if (r < t1) t1 = r;
+            }
+            return true;
+        };
+
+        return clip(-sdx, ax - min_x) &&
+               clip( sdx, max_x - ax) &&
+               clip(-sdz, az - min_z) &&
+               clip( sdz, max_z - az);
+    };
+
     mesh m;
     m.texture = textures[7];
     m.x = m.y = m.z = 0.0f;
@@ -295,11 +327,19 @@ void add_center_lines_to_road(float width)
         auto &a = roadpoints[p.p1];
         auto &b = roadpoints[p.p2];
 
-        // ===== direction (X/Z) =====
-        float dx = b.y - a.y;
-        float dz = b.x - a.x;
+        // ===== points =====
+        float ax = a.y;
+        float az = a.x;
+        float bx = b.y;
+        float bz = b.x;
 
-        float len = sqrtf(dx*dx + dz*dz);
+        if (!segment_hits_chunk(ax, az, bx, bz)) continue;
+
+        // ===== direction (X/Z) =====
+        float dx = bx - ax;
+        float dz = bz - az;
+
+        float len = sqrtf(dx * dx + dz * dz);
         if (len < 1e-6f) continue;
 
         dx /= len;
@@ -309,16 +349,6 @@ void add_center_lines_to_road(float width)
         float rx = -dz;
         float rz = dx;
 
-        // ===== points =====
-        float ax = a.y;
-        float az = a.x;
-
-        float bx = b.y;
-        float bz = b.x;
-
-        float ay = a.h;
-        float by = b.h;
-
         float h = 0.02f;
 
         // sample terrain height (center line)
@@ -326,15 +356,14 @@ void add_center_lines_to_road(float width)
         float hb = get_heightmap_height(bx, bz) + h;
 
         // ===== quad =====
-        ObjVertex v0 = { ax - rx*width, ha, az - rz*width };
-        ObjVertex v1 = { bx - rx*width, hb, bz - rz*width };
-        ObjVertex v2 = { bx + rx*width, hb, bz + rz*width };
-        ObjVertex v3 = { ax + rx*width, ha, az + rz*width };
+        ObjVertex v0 = { ax - rx * width, ha, az - rz * width };
+        ObjVertex v1 = { bx - rx * width, hb, bz - rz * width };
+        ObjVertex v2 = { bx + rx * width, hb, bz + rz * width };
+        ObjVertex v3 = { ax + rx * width, ha, az + rz * width };
 
-        // normal (simple up-ish, or recompute if needed)
-        ObjNormal n = {0,1,0};
+        ObjNormal n = {0, 1, 0};
 
-        int base = m.vertices.size();
+        int base = (int)m.vertices.size();
 
         m.vertices.push_back(v0);
         m.vertices.push_back(v1);
@@ -346,43 +375,31 @@ void add_center_lines_to_road(float width)
         m.normals.push_back(n);
         m.normals.push_back(n);
 
-        m.uvs.push_back({0,1});
-        m.uvs.push_back({1,1});
-        m.uvs.push_back({1,0});
-        m.uvs.push_back({0,0});
+        m.uvs.push_back({0, 1});
+        m.uvs.push_back({1, 1});
+        m.uvs.push_back({1, 0});
+        m.uvs.push_back({0, 0});
 
         ObjFace f1;
-        f1.v[0]=base+0;
-        f1.v[1]=base+1;
-        f1.v[2]=base+2;
-        f1.vn[0]=base+0;
-        f1.vn[1]=base+1;
-        f1.vn[2]=base+2;
-        f1.vt[0]=base+0;
-        f1.vt[1]=base+1;
-        f1.vt[2]=base+2;
+        f1.v[0] = base + 0;  f1.v[1] = base + 1;  f1.v[2] = base + 2;
+        f1.vn[0] = base + 0; f1.vn[1] = base + 1; f1.vn[2] = base + 2;
+        f1.vt[0] = base + 0; f1.vt[1] = base + 1; f1.vt[2] = base + 2;
 
         ObjFace f2;
-        f2.v[0]=base+0;
-        f2.v[1]=base+2;
-        f2.v[2]=base+3;
-        f2.vn[0]=base+0;
-        f2.vn[1]=base+2;
-        f2.vn[2]=base+3;
-        f2.vt[0]=base+0;
-        f2.vt[1]=base+2;
-        f2.vt[2]=base+3;
+        f2.v[0] = base + 0;  f2.v[1] = base + 2;  f2.v[2] = base + 3;
+        f2.vn[0] = base + 0; f2.vn[1] = base + 2; f2.vn[2] = base + 3;
+        f2.vt[0] = base + 0; f2.vt[1] = base + 2; f2.vt[2] = base + 3;
 
         m.faces.push_back(f1);
         m.faces.push_back(f2);
     }
 
-    static_objects.push_back(m);
+    if (!m.faces.empty()) {
+        c->static_objects.push_back(m);
+    }
 }
-void rend_map_terrain()
+void rend_map_terrain(int cx, int cz)
 {
-    printf("creating terrain meshes...\n");
-
     // Maximální výškový rozdíl (v metrech) mezi sousedními body, kdy se ještě použije smooth shading.
     // Větší skoky (útesy, příkopy, schody) zůstanou ostré (flat shading).
     const float smooth_max_delta = 0.5f;
@@ -392,12 +409,6 @@ void rend_map_terrain()
         int r = v % size;
         if (r < 0) r += size;
         return r;
-    };
-    auto floor_div = [](int a, int b) -> int {
-        int q = a / b;
-        int r = a % b;
-        if (r != 0 && ((r < 0) != (b < 0))) q--;
-        return q;
     };
     auto wrap_map = [&](int v) -> int { return wrap_index(v, MAP_SIZE); };
 
@@ -409,10 +420,10 @@ void rend_map_terrain()
         float hU = get_heightmap_height((float)wrap_map(wx), (float)wrap_map(wz + step));
 
         // Pokud je sousední bod za ostrým zlomem, nebereme ho do průměru normály
-        if (fabsf(hL - hy) >= smooth_max_delta*(float)step) hL = hy;
-        if (fabsf(hR - hy) >= smooth_max_delta*(float)step) hR = hy;
-        if (fabsf(hD - hy) >= smooth_max_delta*(float)step) hD = hy;
-        if (fabsf(hU - hy) >= smooth_max_delta*(float)step) hU = hy;
+        if (fabsf(hL - hy) >= smooth_max_delta * (float)step) hL = hy;
+        if (fabsf(hR - hy) >= smooth_max_delta * (float)step) hR = hy;
+        if (fabsf(hD - hy) >= smooth_max_delta * (float)step) hD = hy;
+        if (fabsf(hU - hy) >= smooth_max_delta * (float)step) hU = hy;
 
         float nx = hL - hR;
         float ny = 2.0f * (float)step;
@@ -484,7 +495,6 @@ void rend_map_terrain()
         f2.v[2]  = v_base - 4; // p1
 
         if (use_smooth) {
-            // Smooth shading: vlastní plynulá normála pro každý ze 4 rohů
             m.normals.push_back(compute_smooth_normal(grid_x + step, grid_z + step, p1.y, step)); // n1
             m.normals.push_back(compute_smooth_normal(grid_x,        grid_z + step, p2.y, step)); // n2
             m.normals.push_back(compute_smooth_normal(grid_x,        grid_z,        p3.y, step)); // n3
@@ -499,7 +509,6 @@ void rend_map_terrain()
             f2.vn[1] = vn_base - 3; // n2
             f2.vn[2] = vn_base - 4; // n1
         } else {
-            // Flat shading: ostrá normála pro každý trojúhelník zvlášť
             auto calc_tri_normal = [](const point& a, const point& b, const point& c) -> ObjNormal {
                 float e1x = b.x - a.x, e1y = b.y - a.y, e1z = b.z - a.z;
                 float e2x = c.x - a.x, e2y = c.y - a.y, e2z = c.z - a.z;
@@ -525,203 +534,224 @@ void rend_map_terrain()
         m.faces.push_back(f2);
     };
 
-    int levels = render_distance / terrain_lod_level_size;
-    if (levels < 1) { levels = 1; }
-    int start_dist = 0;
-    int end_dist;
-    int now_tex_pres = tex_pres;
+    int wcx = wrap_index(cx, CHUNKS_SIZE);
+    int wcz = wrap_index(cz, CHUNKS_SIZE);
+    auto* c = chunks[wcz][wcx];
+    if (!c) return;
 
-    for (int level = 0; level < levels; level++) {
-        end_dist   = ((render_distance / levels) * (level + 1)) * 1.05f;
-        start_dist = ((render_distance / levels) * level) * 0.95f;
-        if (level != 0) {
-            now_tex_pres = ((float)tex_pres * ((float)(level + 1) * lod_factor));
-        }
+    int step;
+    if (c->lod <= 0) {
+        step = c->tex_pres;
+        if (step <= 0) step = tex_pres;
+    } else {
+        step = (int)((float)tex_pres * ((float)(c->lod + 1) * lod_factor));
+    }
 
-        int start_i = (int)((float)(((int)z_pos / now_tex_pres) * now_tex_pres) - render_distance);
-        int end_i   = (int)((float)(((int)z_pos / now_tex_pres) * now_tex_pres) + render_distance);
-        int start_j = (int)((float)(((int)x_pos / now_tex_pres) * now_tex_pres) - render_distance);
-        int end_j   = (int)((float)(((int)x_pos / now_tex_pres) * now_tex_pres) + render_distance);
+    if (step < 1) step = 1;
+    if (step > CHUNK_SIZE) step = CHUNK_SIZE;
 
-        std::vector<intVec2> special_chunks;
-        if (level == 0) {
-            int chunk_start_z = floor_div(start_i, CHUNK_SIZE);
-            int chunk_end_z   = floor_div(end_i - 1, CHUNK_SIZE);
-            int chunk_start_x = floor_div(start_j, CHUNK_SIZE);
-            int chunk_end_x   = floor_div(end_j - 1, CHUNK_SIZE);
-            for (int cz = chunk_start_z; cz <= chunk_end_z; cz++) {
-                int wcz = wrap_index(cz, CHUNKS_SIZE);
-                for (int cx = chunk_start_x; cx <= chunk_end_x; cx++) {
-                    int wcx = wrap_index(cx, CHUNKS_SIZE);
-                    int chunk_tex_pres = chunks[wcz][wcx]->tex_pres;
-                    if (chunk_tex_pres > 0 && chunk_tex_pres != tex_pres) {
-                        special_chunks.push_back({cx, cz});
-                    }
+    int chunk_x0 = cx * CHUNK_SIZE;
+    int chunk_x1 = chunk_x0 + CHUNK_SIZE;
+    int chunk_z0 = cz * CHUNK_SIZE;
+    int chunk_z1 = chunk_z0 + CHUNK_SIZE;
+
+    for (int k = 0; k < 10; k++) {
+        mesh m;
+        m.castShadow = false;
+        m.texture = textures[k];
+        m.x = 0.0f;
+        m.y = 0.0f;
+        m.z = 0.0f;
+
+        for (int i = chunk_z0; i < chunk_z1; i += step) {
+            for (int j = chunk_x0; j < chunk_x1; j += step) {
+                int aaa = wrap_map(i);
+                int bbb = wrap_map(j);
+                if (get_heightmap_texture(bbb, aaa) != k) {
+                    continue;
                 }
+
+                add_terrain_quad(m, j, i, step);
             }
         }
 
-        for (int k = 0; k < 10; k++) {
-            mesh m;
-            m.castShadow = false;
-            m.texture = textures[k];
-            m.x = 0.0f;
-            m.y = 0.0f;
-            m.z = 0.0f;
-
-            if (level == 0) {
-                int chunk_start_z = floor_div(start_i, CHUNK_SIZE);
-                int chunk_end_z   = floor_div(end_i - 1, CHUNK_SIZE);
-                int chunk_start_x = floor_div(start_j, CHUNK_SIZE);
-                int chunk_end_x   = floor_div(end_j - 1, CHUNK_SIZE);
-                for (int cz = chunk_start_z; cz <= chunk_end_z; cz++) {
-                    int wcz = wrap_index(cz, CHUNKS_SIZE);
-                    for (int cx = chunk_start_x; cx <= chunk_end_x; cx++) {
-                        int wcx = wrap_index(cx, CHUNKS_SIZE);
-                        int chunk_tex_pres = chunks[wcz][wcx]->tex_pres;
-                        if (chunk_tex_pres <= 0) chunk_tex_pres = tex_pres;
-
-                        int extend = (chunk_tex_pres != tex_pres) ? chunk_tex_pres : 0;
-
-                        int chunk_z0 = cz * CHUNK_SIZE - extend;
-                        int chunk_z1 = cz * CHUNK_SIZE + CHUNK_SIZE + extend;
-                        int chunk_x0 = cx * CHUNK_SIZE - extend;
-                        int chunk_x1 = cx * CHUNK_SIZE + CHUNK_SIZE + extend;
-
-                        int render_start_i = std::max(start_i, chunk_z0);
-                        int render_end_i   = std::min(end_i, chunk_z1);
-                        int render_start_j = std::max(start_j, chunk_x0);
-                        int render_end_j   = std::min(end_j, chunk_x1);
-
-                        for (int i = render_start_i; i < render_end_i; i += chunk_tex_pres) {
-                            for (int j = render_start_j; j < render_end_j; j += chunk_tex_pres) {
-                                float diff_i = (float)i - z_pos;
-                                float diff_j = (float)j - x_pos;
-                                float dist = sqrtf(diff_i * diff_i + diff_j * diff_j);
-                                if (dist < (float)start_dist || dist >= (float)end_dist) {
-                                    continue;
-                                }
-
-                                int aaa = wrap_map(i);
-                                int bbb = wrap_map(j);
-                                if (get_heightmap_texture(bbb, aaa) != k) {
-                                    continue;
-                                }
-
-                                add_terrain_quad(m, j, i, chunk_tex_pres);
-                            }
-                        }
-                    }
-                }
-            } else {
-                for (int i = start_i; i < end_i; i += now_tex_pres) {
-                    for (int j = start_j; j < end_j; j += now_tex_pres) {
-                        float diff_i = (float)i - z_pos;
-                        float diff_j = (float)j - x_pos;
-                        float dist = sqrtf(diff_i * diff_i + diff_j * diff_j);
-                        if (dist < (float)start_dist || dist >= (float)end_dist) {
-                            continue;
-                        }
-
-                        int aaa = wrap_map(i);
-                        int bbb = wrap_map(j);
-                        if (get_heightmap_texture(bbb, aaa) != k) {
-                            continue;
-                        }
-
-                        add_terrain_quad(m, j, i, now_tex_pres);
-                    }
-                }
-            }
-            static_objects.push_back(m);
+        if (!m.faces.empty()) {
+            c->static_objects.push_back(m);
         }
     }
-    add_center_lines_to_road(0.1f);
-    return;
 }
-void rend_map_other(){
-    float x_shift=0.0f;
-    float z_shift=0.0f;
+void rend_map_other(chunk* c)
+{
+    if (!c) return;
 
+    for (size_t i = 0; i < c->objects.size(); i++) {
+        mesh m;
+        if (c->lod==0){
+            m=objects[c->objects[i]];
+        } else {
+            m=lqobjects[c->objects[i]];
+        }
 
-    printf("creating the other object mesh stuff \n");
-        staticObjectBuffers.clear();
+        if (m.texture_type == 1) {
+            m.texture = textures[m.texture];
+        } else {
+            m.texture = obj_textures[m.texture];
+        }
 
-    // 1. Sesbíráme objekty podle textury
-    std::map<int, std::vector<std::pair<mesh*, Vec3>>> objectsByTexture;
+        m.x = c->object_poses[i].x;
+        m.y = c->object_poses[i].y;
+        m.z = c->object_poses[i].z;
 
-    int center_cx = (int)((x_pos+x_shift) / CHUNK_SIZE);
-    int center_cz = (int)((z_pos+z_shift) / CHUNK_SIZE);
-    int chunk_range = (render_distance / CHUNK_SIZE)+2;
+        c->static_objects.push_back(m);
+    }
+}
+void unload_chunk_static(int cx, int cz){
+    chunks[cx][cz]->static_objects.clear();
+    chunks[cx][cz]->staticBuffers.clear();
+}
+void update_static_objects_chunk(int cx,int cz){
+    printf("update static buffers chunk\n");
+    chunk* c= chunks[cx][cz];
+    c->static_objects.clear();
+    rend_map_terrain(cz,cx);
+    // add_center_lines_to_road(cz,cx,0.15);
+    rend_map_other(c);
+    makeStaticBuffers(c,c->static_objects);
+}
+bool is_chunk_visible(int cz, int cx)
+{
+    // Střed chunku ve světě
+    float center_x = (cx + 0.5f) * CHUNK_SIZE;
+    float center_z = (cz + 0.5f) * CHUNK_SIZE;
+
+    // Vektor od kamery ke středu chunku
+    float dx = center_x - x_pos;
+    float dz = center_z - z_pos;
+
+    // Poloměr opsané kružnice chunku (polovina úhlopříčky)
+    float chunk_radius = CHUNK_SIZE * 0.71f;
+
+    // Polovina FOV v radiánech (s rezervou pro širokoúhlý monitor)
+    float half_fov_rad = (FOV * 0.5f * 1.6f) * (3.14159265f / 180.0f);
+
+    // Bezpečný kruh kolem hráče, který se zvětšuje s výškou nad terénem
+    float height_above_ground = std::max(0.0f, y_pos - get_heightmap_height(x_pos, z_pos));
+    float safe_radius = chunk_radius + height_above_ground * tanf(half_fov_rad);
+
+    float dist_sq = dx * dx + dz * dz;
+    if (dist_sq < safe_radius * safe_radius) {
+        return true;
+    }
+
+    // Směr pohledu kamery (předpoklad: x_rot je ve stupních)
+    float rad = (x_rot + 90.0f) * (3.14159265f / 180.0f);
+    float fwd_x = sinf(rad);
+    float fwd_z = -cosf(rad);
+
+    // Projekce na směr pohledu (dot product)
+    float forward_dist = dx * fwd_x + dz * fwd_z;
+
+    // 1. Rychlý test: celý chunk je kompletně za kamerou
+    if (forward_dist < -chunk_radius) {
+        return false;
+    }
+
+    // 2. Test proti FOV kuželu
+    float dist = sqrtf(dist_sq);
+    float cos_angle = (forward_dist + chunk_radius) / dist;
+    return cos_angle >= cosf(half_fov_rad);
+}
+void check_for_chunk_visible(){
+    for (auto& p:chunks_with_static_buffers){
+        if (is_chunk_visible(p.first,p.second)){
+            chunks[p.first][p.second]->shall_render=true;
+        } else {
+            chunks[p.first][p.second]->shall_render=false;
+        }
+    }
+}
+void update_static_objects()
+{
+    printf("update static buffers\n");
+    last_fps = fps;
+
+    float max_dist_sq = (float)render_distance * (float)render_distance;
+
+    // Stejná LOD logika jako ve staré terrain funkci
+    int levels = render_distance / map_lod_level_size;
+    if (levels < 1) levels = 1;
+    float lod_step = (float)render_distance / (float)levels;
+
+    auto compute_lod = [&](float dist_sq) -> int {
+        float dist = sqrtf(dist_sq);
+        int lod = (int)(dist / lod_step);
+        if (lod < 0) lod = 0;
+        if (lod >= levels) lod = levels - 1;
+        return lod;
+    };
+
+    // Pomocná funkce pro vzdálenost (na druhou) od hráče ke středu chunku v metrech
+    auto chunk_dist_sq = [&](int cz, int cx) -> float {
+        float center_z = (cz + 0.5f) * CHUNK_SIZE;
+        float center_x = (cx + 0.5f) * CHUNK_SIZE;
+        float dz = center_z - z_pos;
+        float dx = center_x - x_pos;
+        return dz * dz + dx * dx;
+    };
+
+    // 1. Vyhodit chunky za render_distance + přegenerovat ty, kterým se změnil LOD
+    for (auto it = chunks_with_static_buffers.begin(); it != chunks_with_static_buffers.end(); ) {
+        auto [cz, cx] = *it;
+        float dist_sq = chunk_dist_sq(cz, cx);
+
+        if (dist_sq > max_dist_sq) {
+            unload_chunk_static(cz, cx);
+            it = chunks_with_static_buffers.erase(it);
+        } else {
+            chunk* c = chunks[cz][cx];
+            if (c) {
+                int target_lod = compute_lod(dist_sq);
+                if (c->lod != target_lod) {
+                    unload_chunk_static(cz, cx);
+                    c->lod = target_lod;
+                    update_static_objects_chunk(cz, cx);
+                }
+            }
+            ++it;
+        }
+    }
+
+    // 2. Načíst nové chunky v dosahu render_distance
+    int center_cz = (int)floorf(z_pos / CHUNK_SIZE);
+    int center_cx = (int)floorf(x_pos / CHUNK_SIZE);
+    int chunk_range = (int)ceilf((float)render_distance / CHUNK_SIZE);
 
     for (int cz = center_cz - chunk_range; cz <= center_cz + chunk_range; cz++) {
         for (int cx = center_cx - chunk_range; cx <= center_cx + chunk_range; cx++) {
-            if (cx < 0 || cz < 0 || cx >= CHUNKS_SIZE || cz >= CHUNKS_SIZE) continue;
-            chunk* target = chunks[cz][cx];
-            if (!target) continue;
-            for (int i = 0; i < target->objects.size(); i++) {
+            if (cz < 0 || cx < 0 || cz >= CHUNKS_SIZE || cx >= CHUNKS_SIZE) continue;
 
+            float dist_sq = chunk_dist_sq(cz, cx);
+            if (dist_sq > max_dist_sq) continue;
 
-// if (target->objects.size() != target->object_poses.size()) {
-//     printf("DESYNC CHUNK OBJECTS AND POSES %zu %zu\n",
-//         target->objects.size(),
-//         target->object_poses.size());
-//     SDL_Delay(100);
-//     return;
-// }
-// int idx = target->objects[i];
-
-// if (idx < 0 || idx >= (int)objects.size()) {
-//     printf("BAD OBJECT INDEX %d\n", idx);
-//     SDL_Delay(100);
-//     return;
-// }
-// if (target->magic != 0xDEADBEEF) {
-//     printf("CORRUPTED CHUNK, MAGIC ISNT OKAY\n");
-//     return;
-// }
-
-
-
-
-
-                float final_x = target->object_poses[i].x - (float)x_shift;
-                float final_y = target->object_poses[i].y;
-                float final_z = target->object_poses[i].z - (float)z_shift;
-                mesh m;
-                if (((target->object_poses[i].x - x_pos) * (target->object_poses[i].x - x_pos) + (target->object_poses[i].z - z_pos) * (target->object_poses[i].z - z_pos)) < (other_lod_level_size * other_lod_level_size)){
-                    m = objects[target->objects[i]];
-                } else {
-                    m = lqobjects[target->objects[i]];
+            // Zkontrolovat, jestli už chunk není načtený
+            bool already_loaded = false;
+            for (const auto& entry : chunks_with_static_buffers) {
+                auto [lcz, lcx] = entry;
+                if (lcz == cz && lcx == cx) {
+                    already_loaded = true;
+                    break;
                 }
-                // preserve the original object's shadow casting flag
-                // and allow explicit castShadow=false for cubes/objects
-                // instead of forcing all objects to cast shadows.
-                // m.castShadow = true;
-                GLuint texID;
-                if (m.texture_type == 1) {
-                    texID = textures[m.texture];
-                } else {
-                    texID = obj_textures[m.texture];
-                }
-                m.texture=texID;
-                m.x=target->object_poses[i].x-x_shift;
-                m.y=target->object_poses[i].y;
-                m.z=target->object_poses[i].z-z_shift;
+            }
 
-                static_objects.push_back(m);
+            if (!already_loaded) {
+                chunk* c = chunks[cz][cx];
+                if (!c) continue;
+                c->lod = compute_lod(dist_sq);
+                update_static_objects_chunk(cz, cx);
+                chunks_with_static_buffers.push_back({cz, cx});
             }
         }
     }
-    return;
-}
-void update_static_objects(){
-    printf("updating static buffers\n");
-    last_fps=fps;
-    static_objects.clear();
-    rend_map_terrain();
-    rend_map_other();
-    makeStaticBuffers(static_objects);
 }
 void add_object(mesh m){
     objects.push_back(m);

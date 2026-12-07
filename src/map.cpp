@@ -1,6 +1,5 @@
 #ifndef INCLUDES
 #define INCLUDES
-#include <SDL_opengl.h>
 #include <SDL_video.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,17 +7,24 @@
 #include <cstdio>
 #include <cstring>
 #include <SDL.h>
+#include <SDL_ttf.h>
+#include <SDL_image.h>
 #include <time.h>
 #include <math.h>
-#include <SDL.h>
-#include <SDL_ttf.h>
-#include "opengl_include.h"
+#include <string.h>
+#include <locale.h>
+#include <fstream>
+#include <OpenGL/gl.h>
 #include "constants.h"
-#include "general_functions.hpp"
 #include "types.hpp"
+#include "function_definitions.h"
 #include "global_vars.hpp"
+#include "general_functions.hpp"
+#include "debug.hpp"
+#include "chunk.hpp"
 #include "renderer.hpp"
 #endif
+
 
 void rend_tex_face(unsigned int textur,point p1,point p2,point p3,point p4)
 {
@@ -129,123 +135,6 @@ textures[0] =123;
     normal_fallback = load_texture_PNG("assets/normal.png");
     generic_texture = load_texture_PNG("assets/roughness.png");
 
-}
-mesh load_obj(const char* obj_path,char* texture_path)
-{
-    std::vector<ObjVertex> vertices;
-    std::vector<ObjUV> uvs;
-    std::vector<ObjNormal> normals;
-    std::vector<ObjFace> faces;
-    mesh m;
-    m.texture_type=0;
-    FILE* f = fopen(obj_path, "r");
-    if (!f) {
-        printf("[LOAD OBJ] failed to open: %s\n", obj_path);
-        return m;
-    }
-
-    char line[512];
-
-    while (fgets(line, sizeof(line), f)) {
-
-        // ===== vertex =====
-        if (strncmp(line, "v ", 2) == 0) {
-            ObjVertex v;
-            sscanf(line, "v %f %f %f", &v.x, &v.y, &v.z);
-            m.vertices.push_back(v);
-        }
-
-        // ===== uv =====
-        else if (strncmp(line, "vt ", 3) == 0) {
-            ObjUV uv;
-            sscanf(line, "vt %f %f", &uv.u, &uv.v);
-            uv.v = 1.0f - uv.v; // OpenGL flip
-            m.uvs.push_back(uv);
-        }
-
-        // ===== normal =====
-        else if (strncmp(line, "vn ", 3) == 0) {
-            ObjNormal n;
-            sscanf(line, "vn %f %f %f", &n.x, &n.y, &n.z);
-            m.normals.push_back(n);
-        }
-
-        // ===== face =====
-        else if (strncmp(line, "f ", 2) == 0) {
-
-            ObjFace fce;
-            for (int i=0;i<3;i++) {
-                fce.v[i]  = -1;
-                fce.vt[i] = -1;
-                fce.vn[i] = -1;
-            }
-
-            int c = sscanf(line,
-                "f %d/%d/%d %d/%d/%d %d/%d/%d",
-                &fce.v[0], &fce.vt[0], &fce.vn[0],
-                &fce.v[1], &fce.vt[1], &fce.vn[1],
-                &fce.v[2], &fce.vt[2], &fce.vn[2]);
-
-            if (c < 9) {
-                c = sscanf(line,
-                    "f %d//%d %d//%d %d//%d",
-                    &fce.v[0], &fce.vn[0],
-                    &fce.v[1], &fce.vn[1],
-                    &fce.v[2], &fce.vn[2]);
-            }
-
-            if (c < 6) {
-                c = sscanf(line,
-                    "f %d/%d %d/%d %d/%d",
-                    &fce.v[0], &fce.vt[0],
-                    &fce.v[1], &fce.vt[1],
-                    &fce.v[2], &fce.vt[2]);
-            }
-
-            if (c < 3) {
-                c = sscanf(line,
-                    "f %d %d %d",
-                    &fce.v[0],
-                    &fce.v[1],
-                    &fce.v[2]);
-            }
-
-            if (c >= 3) {
-                for (int i=0;i<3;i++) {
-                    fce.v[i]--;
-                    if (fce.vt[i] >= 0) fce.vt[i]--;
-                    if (fce.vn[i] >= 0) fce.vn[i]--;
-                }
-                m.faces.push_back(fce);
-            }
-        }
-    }
-
-    fclose(f);
-
-    GLuint tex = 0;
-    if (texture_path) {
-        tex = load_texture_PNG(texture_path);
-    }
-
-    printf("[LOAD OBJ] loaded %s | v=%zu vt=%zu vn=%zu f=%zu\n",
-        obj_path,
-        m.vertices.size(),
-        m.uvs.size(),
-        m.normals.size(),
-        m.faces.size()
-    );
-
-    if (tex) {
-        obj_textures[obj_textures_count]=tex;
-        m.texture=obj_textures_count;
-        obj_textures_count++;
-        printf("[LOAD OBJ] Succesfully loaded a texture\n");
-    } else {
-        m.texture=0;
-        printf("[LOAD OBJ] Failed to load a texture\n");
-    }
-    return m;
 }
 void rotate_mesh(mesh* m, float rx, float ry, float rz)
 {
@@ -398,19 +287,23 @@ void add_center_lines_to_road(int cx, int cz, float width)
         c->static_objects.push_back(m);
     }
 }
+int wrap_index(int v,int size){
+    int r = v % size;
+    if (r < 0) r += size;
+    return r;
+}
+int wrap_map(int v){return wrap_index(v,MAP_SIZE);}
+inline int wrap_chunk(int c) {
+    int r = c % CHUNKS_SIZE;
+    if (r < 0) r += CHUNKS_SIZE;
+    return r;
+}
 void rend_map_terrain(int cx, int cz)
 {
     // Maximální výškový rozdíl (v metrech) mezi sousedními body, kdy se ještě použije smooth shading.
     // Větší skoky (útesy, příkopy, schody) zůstanou ostré (flat shading).
     const float smooth_max_delta = 0.5f;
 
-    // --- helpery pro tiling mapy ---
-    auto wrap_index = [](int v, int size) -> int {
-        int r = v % size;
-        if (r < 0) r += size;
-        return r;
-    };
-    auto wrap_map = [&](int v) -> int { return wrap_index(v, MAP_SIZE); };
 
     // Výpočet plynulé normály v jednom vrcholu z okolních bodů heightmapy
     auto compute_smooth_normal = [&](int wx, int wz, float hy, int step) -> ObjNormal {
@@ -536,7 +429,9 @@ void rend_map_terrain(int cx, int cz)
 
     int wcx = wrap_index(cx, CHUNKS_SIZE);
     int wcz = wrap_index(cz, CHUNKS_SIZE);
-    auto* c = chunks[wcz][wcx];
+    chunk* c = chunks[wcz][wcx];
+    c->ter_x=cx;
+    c->ter_z=cz;
     if (!c) return;
 
     int step;
@@ -609,17 +504,20 @@ void unload_chunk_static(int cx, int cz){
     chunks[cx][cz]->static_objects.clear();
     chunks[cx][cz]->staticBuffers.clear();
 }
-void update_static_objects_chunk(int cx,int cz){
-    printf("update static buffers chunk\n");
+void update_static_objects_chunk(int ccx,int ccz){
+    // printf("update static buffers chunk\n");
+    int cz=wrap_chunk(ccz);
+    int cx=wrap_chunk(ccx);
     chunk* c= chunks[cx][cz];
     c->static_objects.clear();
-    rend_map_terrain(cz,cx);
+    rend_map_terrain(ccz,ccx);
     // add_center_lines_to_road(cz,cx,0.15);
     rend_map_other(c);
     makeStaticBuffers(c,c->static_objects);
 }
 bool is_chunk_visible(int cz, int cx)
 {
+    return true;
     // Střed chunku ve světě
     float center_x = (cx + 0.5f) * CHUNK_SIZE;
     float center_z = (cz + 0.5f) * CHUNK_SIZE;
@@ -631,8 +529,10 @@ bool is_chunk_visible(int cz, int cx)
     // Poloměr opsané kružnice chunku (polovina úhlopříčky)
     float chunk_radius = CHUNK_SIZE * 0.71f;
 
-    // Polovina FOV v radiánech (s rezervou pro širokoúhlý monitor)
-    float half_fov_rad = (FOV * 0.5f * 1.6f) * (3.14159265f / 180.0f);
+    // ZMĚNA 1: Přesná polovina horizontálního FOV (doplň svůj poměr stran okna)
+    float aspect_ratio = 16.0f / 9.0f; // případně (float)window_width / window_height
+    float vfov_rad = FOV * (3.14159265f / 180.0f);
+    float half_fov_rad = atanf(tanf(vfov_rad * 0.5f) * aspect_ratio);
 
     // Bezpečný kruh kolem hráče, který se zvětšuje s výškou nad terénem
     float height_above_ground = std::max(0.0f, y_pos - get_heightmap_height(x_pos, z_pos));
@@ -644,7 +544,8 @@ bool is_chunk_visible(int cz, int cx)
     }
 
     // Směr pohledu kamery (předpoklad: x_rot je ve stupních)
-    float rad = (x_rot + 90.0f) * (3.14159265f / 180.0f);
+    // Zkus (x_rot - 180.0f) místo (-x_rot - 180.0f)
+float rad = (x_rot - 180.0f) * (3.14159265f / 180.0f);
     float fwd_x = sinf(rad);
     float fwd_z = -cosf(rad);
 
@@ -656,28 +557,33 @@ bool is_chunk_visible(int cz, int cx)
         return false;
     }
 
-    // 2. Test proti FOV kuželu
-    float dist = sqrtf(dist_sq);
-    float cos_angle = (forward_dist + chunk_radius) / dist;
-    return cos_angle >= cosf(half_fov_rad);
+    // ZMĚNA 2: Přesný 2D test kružnice proti bočním rovinám FOV kuželu
+    float right_x = -fwd_z;
+    float right_z = fwd_x;
+    float side_dist = fabsf(dx * right_x + dz * right_z);
+
+    return side_dist * cosf(half_fov_rad) <= forward_dist * sinf(half_fov_rad) + chunk_radius;
 }
-void check_for_chunk_visible(){
+void check_for_chunks_visible(){
     for (auto& p:chunks_with_static_buffers){
-        if (is_chunk_visible(p.first,p.second)){
-            chunks[p.first][p.second]->shall_render=true;
+        chunk* c=chunks[p.first][p.second];
+        if (is_chunk_visible(c->ter_x,c->ter_z)){
+            c->shall_render=true;
         } else {
-            chunks[p.first][p.second]->shall_render=false;
+            c->shall_render=false;
         }
     }
 }
-void update_static_objects()
+#include <algorithm> // pro std::sort
+#include <cmath>     // pro floorf, ceilf, sqrtf, remainderf
+
+bool check_static_objects_update(StaticObjectsPlan& plan)
 {
-    printf("update static buffers\n");
-    last_fps = fps;
+    plan.clear();
 
     float max_dist_sq = (float)render_distance * (float)render_distance;
+    float map_world_size = (float)CHUNKS_SIZE * (float)CHUNK_SIZE;
 
-    // Stejná LOD logika jako ve staré terrain funkci
     int levels = render_distance / map_lod_level_size;
     if (levels < 1) levels = 1;
     float lod_step = (float)render_distance / (float)levels;
@@ -690,68 +596,150 @@ void update_static_objects()
         return lod;
     };
 
-    // Pomocná funkce pro vzdálenost (na druhou) od hráče ke středu chunku v metrech
-    auto chunk_dist_sq = [&](int cz, int cx) -> float {
+    // Nejkratší toroidální vzdálenost (na druhou) k warpnutému chunku (cz, cx)
+    auto wrapped_chunk_dist_sq = [&](int cz, int cx) -> float {
         float center_z = (cz + 0.5f) * CHUNK_SIZE;
         float center_x = (cx + 0.5f) * CHUNK_SIZE;
+
+        float dz = remainderf(center_z - z_pos, map_world_size);
+        float dx = remainderf(center_x - x_pos, map_world_size);
+        return dz * dz + dx * dx;
+    };
+
+    // Surová vzdálenost pro ne-warpnuté světové souřadnice (ccz, ccx)
+    auto raw_chunk_dist_sq = [&](int ccz, int ccx) -> float {
+        float center_z = (ccz + 0.5f) * CHUNK_SIZE;
+        float center_x = (ccx + 0.5f) * CHUNK_SIZE;
         float dz = center_z - z_pos;
         float dx = center_x - x_pos;
         return dz * dz + dx * dx;
     };
 
     // 1. Vyhodit chunky za render_distance + přegenerovat ty, kterým se změnil LOD
-    for (auto it = chunks_with_static_buffers.begin(); it != chunks_with_static_buffers.end(); ) {
-        auto [cz, cx] = *it;
-        float dist_sq = chunk_dist_sq(cz, cx);
+    for (const auto& [cz, cx] : chunks_with_static_buffers) {
+        float dist_sq = wrapped_chunk_dist_sq(cz, cx);
 
         if (dist_sq > max_dist_sq) {
-            unload_chunk_static(cz, cx);
-            it = chunks_with_static_buffers.erase(it);
+            plan.to_unload.push_back({cz, cx});
         } else {
             chunk* c = chunks[cz][cx];
             if (c) {
                 int target_lod = compute_lod(dist_sq);
                 if (c->lod != target_lod) {
-                    unload_chunk_static(cz, cx);
-                    c->lod = target_lod;
-                    update_static_objects_chunk(cz, cx);
+                    float center_z = (cz + 0.5f) * CHUNK_SIZE;
+                    float center_x = (cx + 0.5f) * CHUNK_SIZE;
+                    float dz = remainderf(center_z - z_pos, map_world_size);
+                    float dx = remainderf(center_x - x_pos, map_world_size);
+
+                    int ccz = (int)floorf((z_pos + dz) / CHUNK_SIZE);
+                    int ccx = (int)floorf((x_pos + dx) / CHUNK_SIZE);
+
+                    plan.to_reload.push_back({cz, cx, ccz, ccx, target_lod});
                 }
             }
-            ++it;
         }
     }
 
-    // 2. Načíst nové chunky v dosahu render_distance
+    // 2. Načíst nové chunky v dosahu render_distance (tato smyčka ti tam předtím vypadla)
     int center_cz = (int)floorf(z_pos / CHUNK_SIZE);
     int center_cx = (int)floorf(x_pos / CHUNK_SIZE);
     int chunk_range = (int)ceilf((float)render_distance / CHUNK_SIZE);
 
-    for (int cz = center_cz - chunk_range; cz <= center_cz + chunk_range; cz++) {
-        for (int cx = center_cx - chunk_range; cx <= center_cx + chunk_range; cx++) {
-            if (cz < 0 || cx < 0 || cz >= CHUNKS_SIZE || cx >= CHUNKS_SIZE) continue;
-
-            float dist_sq = chunk_dist_sq(cz, cx);
+    for (int ccz = center_cz - chunk_range; ccz <= center_cz + chunk_range; ccz++) {
+        for (int ccx = center_cx - chunk_range; ccx <= center_cx + chunk_range; ccx++) {
+            float dist_sq = raw_chunk_dist_sq(ccz, ccx);
             if (dist_sq > max_dist_sq) continue;
 
-            // Zkontrolovat, jestli už chunk není načtený
-            bool already_loaded = false;
-            for (const auto& entry : chunks_with_static_buffers) {
-                auto [lcz, lcx] = entry;
+            int cz = wrap_chunk(ccz);
+            int cx = wrap_chunk(ccx);
+
+            bool already_queued_or_loaded = false;
+            for (const auto& [lcz, lcx] : chunks_with_static_buffers) {
                 if (lcz == cz && lcx == cx) {
-                    already_loaded = true;
+                    already_queued_or_loaded = true;
                     break;
                 }
             }
 
-            if (!already_loaded) {
+            if (!already_queued_or_loaded) {
+                for (const auto& task : plan.to_load) {
+                    if (task.cz == cz && task.cx == cx) {
+                        already_queued_or_loaded = true;
+                        break;
+                    }
+                }
+            }
+
+            if (!already_queued_or_loaded) {
                 chunk* c = chunks[cz][cx];
                 if (!c) continue;
-                c->lod = compute_lod(dist_sq);
-                update_static_objects_chunk(cz, cx);
-                chunks_with_static_buffers.push_back({cz, cx});
+                plan.to_load.push_back({cz, cx, ccz, ccx, compute_lod(dist_sq)});
             }
         }
     }
+
+    // Seřadit od nejvzdálenějšího po nejbližší, aby apply (přes .back()) načetla nejdřív okolí auta
+    // std::sort(plan.to_load.begin(), plan.to_load.end(), [&](const ChunkLoadTask& a, const ChunkLoadTask& b) {
+    //     return raw_chunk_dist_sq(a.ccz, a.ccx) > raw_chunk_dist_sq(b.ccz, b.ccx);
+    // });
+    std::sort(plan.to_reload.begin(), plan.to_reload.end(), [&](const ChunkReloadTask& a, const ChunkReloadTask& b) {
+        return raw_chunk_dist_sq(a.ccz, a.ccx) > raw_chunk_dist_sq(b.ccz, b.ccx);
+    });
+
+    return !plan.empty();
+}
+int apply_static_objects_update(StaticObjectsPlan& plan, int max_chunks_per_frame)
+{
+    if (plan.empty()) return 0;
+    printf("apply %d\n", max_chunks_per_frame);
+    int processed = 0;
+
+    // 1. Mazání chunků mimo dosah
+    while (!plan.to_unload.empty()) {
+        auto [cz, cx] = plan.to_unload.back();
+        plan.to_unload.pop_back();
+
+        unload_chunk_static(cz, cx);
+
+        for (auto it = chunks_with_static_buffers.begin(); it != chunks_with_static_buffers.end(); ++it) {
+            if (it->first == cz && it->second == cx) {
+                chunks_with_static_buffers.erase(it);
+                break;
+            }
+        }
+        // processed++; // odkomentuj, pokud chceš do vráceného počtu zahrnout i smazané chunky
+    }
+
+    // 2. Přegenerování LOD
+    // 2. Přegenerovat LOD (teď už také dostává surové task.ccz, task.ccx!)
+    while (!plan.to_reload.empty() && processed < max_chunks_per_frame) {
+        ChunkReloadTask task = plan.to_reload.back();
+        plan.to_reload.pop_back();
+
+        chunk* c = chunks[task.cz][task.cx];
+        if (c) {
+            unload_chunk_static(task.cz, task.cx);
+            c->lod = task.target_lod;
+            update_static_objects_chunk(task.ccz, task.ccx);
+            processed++;
+        }
+    }
+
+    // 3. Načtení nových chunků
+    while (!plan.to_load.empty() && processed < max_chunks_per_frame) {
+        ChunkLoadTask task = plan.to_load.back();
+        plan.to_load.pop_back();
+
+        chunk* c = chunks[task.cz][task.cx];
+        if (c) {
+            c->lod = task.target_lod;
+            update_static_objects_chunk(task.ccz, task.ccx);
+            chunks_with_static_buffers.push_back({task.cz, task.cx});
+            processed++;
+        }
+    }
+
+    return processed;
 }
 void add_object(mesh m){
     objects.push_back(m);
@@ -760,14 +748,6 @@ void add_object(mesh m){
 void add_object(mesh m, mesh m_lq){
     objects.push_back(m);
     lqobjects.push_back(m_lq);
-}
-void load_objects(){
-    printf("loading objects\n");
-    objects.push_back(load_obj("assets/objects/tree.obj", "assets/objects/textures/tree.png"));
-    objects.push_back(load_obj("assets/objects/chaloupka.obj", "assets/objects/textures/chaloupka.png"));
-    lqobjects.push_back(load_obj("assets/objects/tree_lowpoly.obj", "assets/objects/textures/tree_lowpoly.png"));
-    lqobjects.push_back(load_obj("assets/objects/chaloupka.obj", "assets/objects/textures/chaloupka.png"));
-    printf("loaded objects succesfully\n");
 }
 void add_object_to_world(float x, float y, float z, int object_id) {
     // 1. Převod souřadnic na indexy chunků
@@ -1695,11 +1675,7 @@ void lhh(std::string text){
     // text="[ic] "+text;
     // log(text);
 }
-inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_size) {
-    int idx = static_cast<int>(std::floor(pos / chunk_size)) % map_chunks_size;
-    if (idx < 0) idx += map_chunks_size; // Ošetření záporných souřadnic
-    return idx;
-}
+
 
 // Pomocná funkce: Nejkratší vzdálenost mezi dvěma indexy na zacyklené mřížce
 inline int get_wrapped_dist(int a, int b, int map_chunks_size) {
@@ -2098,7 +2074,7 @@ void gen_roads() {
         int    len_pts      = roadpoints_len;
         int    len_parts    = roadparts_len;
 
-        bool ok = gen_road(a, b, 8.0f, false);
+        bool ok = gen_road(a, b, 8.0f, false,100.0f);
 
         if (!ok) {
             roadpoints.erase(roadpoints.begin() + pts_before, roadpoints.end());

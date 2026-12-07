@@ -1,6 +1,6 @@
 # Blender 3.6.23
 # www.blender.org
-mtllib tricycle_mesh_body.mtl
+mtllib mesh_g1.mtl
 o car_mesh
 v 0.620300 0.641738 1.011034
 v 0.888444 -0.201967 0.886139

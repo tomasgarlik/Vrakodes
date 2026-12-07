@@ -21,6 +21,11 @@
 struct SDL_PixelFormat;
 
 
+FastNoiseLite baseNoise;
+FastNoiseLite lowNoise;
+FastNoiseLite detailNoise;
+FastNoiseLite veryDetailNoise; //for the mountain map
+
 void interpolate_chunk_heightmap(int cx, int cy, int spacing) {
     log("interpolating heightmap (single-threaded)");
     int chunk_start_x = cx * CHUNK_SIZE;

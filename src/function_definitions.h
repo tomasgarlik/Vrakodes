@@ -8,7 +8,6 @@ bool render_hud();
 void step_simulation(float, bool);
 void gen_heightmap();
 void gen_map_other();
-void update_static_objects();
 void load_textures();
 void init_collision_boxes();
 void update_car_mesh();
@@ -35,8 +34,47 @@ void gen_chunk(int,int);
 void log(std::string);
 void gen_chunk_heightmap(int cx, int cy);
 float gen_mountains_pixel(int,int,bool);
-inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_size);
 void add_stopsign(float x, float y, float z, float roty);
 void find_closest_roadpoint();
 inline OBBHit query_OBB_collision(float px, float py, float pz, float x_shift, float z_shift);
 void simulate_wheels(cardata& car, float dt);
+inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_size);
+
+// LOADING.cpp
+void load_car(cardata& car);
+void load_car_mesh(cardata& car);
+void discoverVehicles();
+int load_texture(char *filename);
+GLuint load_texture_PNG(char *filename);
+void loadVehicleIcons();
+void load_icons();
+void load_map_icons();
+mesh load_obj(const char* obj_path,char* texture_path);
+
+
+//car.hpp
+void group_icj_joints(cardata& c);
+void init_wheels(cardata& car);
+//map.hpp
+bool init_chunk(int cx, int cy, int pres);
+void init_map_memory();
+unsigned int rend_white();
+void auto_unload_chunks();
+void clear_chunks(bool completely);
+void gen_roads();
+void clear_chunks_heightmap();
+void check_for_chunks_visible();
+void create_cube(float x, float y, float z, float scx, float scy, float scz, float rx, float ry, float rz, int tex_id, bool castShadow);
+void create_cube(float x, float y, float z, float scx, float scy, float scz, float rx, float ry, float rz, int tex_id, float friction, bool castShadow);
+void load_objects();
+void progress_bar(float progress, const std::string& text);
+bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate, float roadpart_size);
+bool check_static_objects_update(StaticObjectsPlan& plan);
+int apply_static_objects_update(StaticObjectsPlan& plan, int max_chunks_per_frame);
+
+//vkdr2
+void VKDR2_setup(int width,int height);
+void VKDR2_render();
+void VKDR2_get_gl_info();
+void VKDR2_MakeStaticBuffers(chunk* c, const std::vector<mesh>& objects);
+void VKDR2_CreateCarBuffers();

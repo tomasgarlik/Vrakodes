@@ -23,10 +23,14 @@
 #include <SDL.h>
 #include <SDL_ttf.h>
 #include "constants.h"
+#include "types.hpp"
+#include "function_definitions.h"
+#include "global_vars.hpp"
 #include "general_functions.hpp"
 #include "types.hpp"
 #include "global_vars.hpp"
-#include "renderer.hpp"
+#include "chunk.hpp"
+#include "debug.hpp"
 #endif
 
 // =============================================================================

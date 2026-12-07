@@ -3,6 +3,7 @@
 #include "types.hpp"
 #include "global_vars.hpp"
 #include "constants.h"
+#include "general_functions.hpp"
 #endif
 //sphere data: x,y,z,radius
 //cylinder data: x1,y1,z1,x2,y2,z2,radius
@@ -10,32 +11,25 @@
 //cube data: x,y,z,sx,sy,sz
 //mesh data (triangles): x11,y11,z11,x12,y12,z12,x13,y13,z13,     x21,y21,z21,x22,y22,z22,x23,y23,z23, and so on for each triangle
 
-
-void debug_set_color(float r, float g, float b) {
+inline void debug_set_color(float r, float g, float b) {
     debug_data.push_back({DEBUG_COLOR, {r, g, b}});
 }
-
-void debug_draw_sphere(Vec3 pos, float radius) {
+inline void debug_draw_sphere(Vec3 pos, float radius) {
     debug_data.push_back({DEBUG_SPHERE, {pos.x, pos.y, pos.z, radius}});
 }
-
-void debug_draw_line(Vec3 p1, Vec3 p2, float thickness) {
+inline void debug_draw_line(Vec3 p1, Vec3 p2, float thickness) {
     debug_data.push_back({DEBUG_LINE, {p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, thickness}});
 }
-
-void debug_draw_cylinder(Vec3 p1, Vec3 p2, float radius) {
+inline void debug_draw_cylinder(Vec3 p1, Vec3 p2, float radius) {
     debug_data.push_back({DEBUG_CYLINDER, {p1.x, p1.y, p1.z, p2.x, p2.y, p2.z, radius}});
 }
-
-void debug_draw_cube(Vec3 pos, Vec3 size) {
+inline void debug_draw_cube(Vec3 pos, Vec3 size) {
     debug_data.push_back({DEBUG_CUBE, {pos.x, pos.y, pos.z, size.x, size.y, size.z}});
 }
-
-void debug_draw_triangle(Vec3 v1, Vec3 v2, Vec3 v3) {
+inline void debug_draw_triangle(Vec3 v1, Vec3 v2, Vec3 v3) {
     debug_data.push_back({DEBUG_MESH, {v1.x, v1.y, v1.z, v2.x, v2.y, v2.z, v3.x, v3.y, v3.z}});
 }
-
-float debug_joint_force(const cardata& car, int joint_index) {
+inline float debug_joint_force(const cardata& car, int joint_index) {
     if (joint_index >= car.active_joints_count) return 0.0f;
 
     const joint_core& joint = car.joints_core[joint_index];
@@ -62,16 +56,14 @@ float debug_joint_force(const cardata& car, int joint_index) {
     const float force = fmaxf(-force_limit, fminf(spring_force + damping_force, force_limit));
     return fabsf(force);
 }
-
-float debug_joint_value(const cardata& car, int joint_index) {
+inline float debug_joint_value(const cardata& car, int joint_index) {
     const float force = debug_joint_force(car, joint_index);
     if (debug.mode != DEBUG_JOINT_FORCE_PER_STIFFNESS) return force;
 
     const float stiffness = fabsf(car.joints_core[joint_index].stiffness);
     return stiffness > 0.0f ? force / stiffness : 0.0f;
 }
-
-void draw_force_debug_joints() {
+inline void draw_force_debug_joints() {
     float max_value = 0.0f;
     for (const cardata& car : cars) {
         for (int joint_index = 0; joint_index < car.active_joints_count; joint_index++) {
@@ -113,8 +105,7 @@ void draw_force_debug_joints() {
         }
     }
 }
-
-void debug_draw_road_mesh() {
+inline void debug_draw_road_mesh() {
     if (road_debug_triangles.empty() && road_debug_segments.empty()) return;
 
     const float triangle_draw_dist = 100.0f;
@@ -145,7 +136,7 @@ void debug_draw_road_mesh() {
         debug_draw_line(seg.a, seg.b, 0.5f);
     }
 }
-void draw_car_wheels_debug(const cardata& car) {
+inline void draw_car_wheels_debug(const cardata& car) {
     for (int i = 0; i < car.wheels_count; i++) {
         const wheel& w = car.wheels[i];
         if (w.p1 < 0 || w.p1 >= car.points_count ||
@@ -214,7 +205,7 @@ void draw_car_wheels_debug(const cardata& car) {
         }
     }
 }
-void draw_car_debug() {
+inline void draw_car_debug() {
     if (debug.mode== 0) return;
     if (debug.mode== DEBUG_JOINT_FORCE || debug.mode== DEBUG_JOINT_FORCE_PER_STIFFNESS) {
         draw_force_debug_joints();

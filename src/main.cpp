@@ -13,8 +13,8 @@
 #include <sstream>
 #include <unordered_map>
 #include <functional>
-#include "json.hpp"
-#include "vehicle_objects_json.hpp"
+#include <chrono>
+#include <future>
 #include "sdl_includes.h"
 #include "opengl_include.h"
 #include "imgui/imgui.h"
@@ -29,12 +29,12 @@
 #include "function_definitions.h"
 #include "debug.hpp"
 #include "general_functions.hpp"
+#include "chunk.hpp"
 #include "events.hpp"
 #include "minimap.hpp"
 #include "gui.hpp"
 #include "renderer.hpp"
 #include "road.hpp"
-#include "map.hpp"
 #include "heightmap.hpp"
 #include "road_mesh.hpp"
 #include "heightmap_roads.hpp"
@@ -66,6 +66,21 @@ void disable_console_quick_edit() {
     }
 }
 #endif
+#include <random>
+#include <chrono>
+#include <cstdint>
+
+uint32_t generate_unique_seed()
+{
+    std::random_device rd;
+    uint32_t hw_seed = rd();
+    uint32_t time_seed = static_cast<uint32_t>(
+        std::chrono::high_resolution_clock::now().time_since_epoch().count()
+    );
+
+    // Zkombinování obou zdrojů přes XOR a bitový posun
+    return hw_seed ^ (time_seed + 0x9e3779b9 + (hw_seed << 6) + (hw_seed >> 2));
+}
 int main(int argc, char *argv[]) {
 	#ifdef _WIN32
 	disable_console_quick_edit();
@@ -77,7 +92,7 @@ int main(int argc, char *argv[]) {
         printf("SDL_Init error: %s\n", SDL_GetError());
         return 1;
     }
-
+	MAP_SEED=generate_unique_seed();
 
 
 printf("splashscreen\n");
@@ -325,7 +340,9 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 					y_pos=get_heightmap_height(x_pos, z_pos)+2.0f;
 				}
 				in_car_mode=1;
-				update_static_objects();
+				if (check_static_objects_update(static_plan)) {
+					apply_static_objects_update(static_plan, 10);
+				}
 			}
 			if (shall_load_car){
 				// shall_load_car=false;
@@ -453,7 +470,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 
 		}
 		log("done");
-		check_for_chunk_visible();
+		check_for_chunks_visible();
 		render();
 		render_imgui();
 		log("swapwindow");
@@ -492,11 +509,61 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 		process_times[5] = SDL_GetTicks64() - last_t;
 		last_t = SDL_GetTicks64();
 		game_time=((float)timestart/1000.0f)-game_start;
-		if (abs(last_x_pos-x_pos)>render_distance*rerender_interval || abs(last_z_pos-z_pos)>render_distance*rerender_interval){
-			update_static_objects();
-			last_x_pos=x_pos;
-			last_z_pos=z_pos;
+
+
+
+		if (!check_in_progress){
+			if (abs(last_x_pos-x_pos)>render_distance*rerender_interval || abs(last_z_pos-z_pos)>render_distance*rerender_interval){
+				if (static_plan.remaining()!=0){
+					float ratio=(float)(static_plan.remaining())/(float)(total_chunks_applyed);
+					int new_max=(int)((float)(max_chunks_to_apply)*(1.0f+ratio));
+					if (new_max<=max_chunks_to_apply){
+						max_chunks_to_apply++;
+					} else {
+						max_chunks_to_apply=clamp(new_max, 1,max_chunks_to_apply*2);
+					}
+				} else {
+					float ratio=(float)(frames_lost)/(float)(frames_used);
+					int new_max=(int)((float)(max_chunks_to_apply)/(1.0f+ratio));
+					if (new_max<=max_chunks_to_apply){
+						max_chunks_to_apply=new_max;
+					}
+				}
+				total_chunks_applyed=0;
+				frames_lost=0;
+				frames_used=0;
+				
+
+
+				printf("checking\n");
+				check_future = std::async(std::launch::async, []() {
+					StaticObjectsPlan temp_plan;
+					check_static_objects_update(temp_plan); // volá tvoji původní funkci beze změny
+					return temp_plan;
+				});
+				check_in_progress = true;
+
+				last_x_pos = x_pos;
+				last_z_pos = z_pos;
+
+
+
+
+
+			}
+			total_chunks_applyed+=apply_static_objects_update(static_plan, max_chunks_to_apply);
+			if (static_plan.remaining()!=0){
+				frames_used++;
+			} else {
+				frames_lost++;
+			}
+		} else {
+			if (check_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+				static_plan = check_future.get();
+				check_in_progress = false;
+			}
 		}
+		
 		voxel_debug=(debug.mode==3);
 		process_times[6] = SDL_GetTicks64() - last_t;
 		last_t = SDL_GetTicks64();

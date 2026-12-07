@@ -20,8 +20,8 @@
 #include "gui.hpp"
 #endif
 // this file contains my goofy ahh opengl renderer
-GLuint backup_texture;
-void VKDR1_setup(int width, int height)
+inline GLuint backup_texture;
+inline void VKDR1_setup(int width, int height)
 {
 	printf("[VKDR] setting up renderer...\n");
     glEnable(GL_DEPTH_TEST);
@@ -81,7 +81,7 @@ void VKDR1_setup(int width, int height)
 
     backup_texture=load_texture_PNG("assets/objects/textures/texture.png");
 }
-void __vkdr1_rend_skybox(float camX, float camY, float camZ) {
+inline void __vkdr1_rend_skybox(float camX, float camY, float camZ) {
     glDisable(GL_LIGHTING); // Obloha nesvítí
     glDisable(GL_DEPTH_TEST); // Aby byla vždy v pozadí (nebo použij glDepthMask)
     
@@ -138,7 +138,7 @@ void __vkdr1_rend_skybox(float camX, float camY, float camZ) {
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_LIGHTING);
 }
-void __vkdr1_rend_cube(Vec3 pos, float size) {
+inline void __vkdr1_rend_cube(Vec3 pos, float size) {
     float h = size * 0.5f; // "Half-size" - vzdálenost od středu ke stěnám
     glBegin(GL_QUADS);
     glColor4f(0.0f, 0.0f, 1.0f, 1.0f);
@@ -186,7 +186,7 @@ void __vkdr1_rend_cube(Vec3 pos, float size) {
 
     glEnd();
 }
-void __vkdr1_render_hud(){
+inline void __vkdr1_render_hud(){
 
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
@@ -242,7 +242,7 @@ void __vkdr1_render_hud(){
     // 2. Smaž OpenGL texturu HUDu (jinak ti shoří grafika)
     glDeleteTextures(1, &texture);
 }
-void __vkdr1_rend_cars(){
+inline void __vkdr1_rend_cars(){
     for (int meh=0;meh<cars.size();meh++){
 		glEnable(GL_TEXTURE_2D);
 		glBindTexture(GL_TEXTURE_2D, cars[meh].texture);
@@ -268,7 +268,7 @@ void __vkdr1_rend_cars(){
 		glEnd();
     }
 }
-void __vkdr1_draw_fat_line(float sx, float sy, float sz,float ex, float ey, float ez,float radius)
+inline void __vkdr1_draw_fat_line(float sx, float sy, float sz,float ex, float ey, float ez,float radius)
 {
     Vec3 S{sx,sy,sz};
     Vec3 E{ex,ey,ez};
@@ -308,7 +308,7 @@ void __vkdr1_draw_fat_line(float sx, float sy, float sz,float ex, float ey, floa
     }
     glEnd();
 }
-void __vkdr1_drawstaticObjectBuffers() {
+inline void __vkdr1_drawstaticObjectBuffers() {
     for (auto &buf : staticObjectBuffers) {
         glBindTexture(GL_TEXTURE_2D, buf.textureID);
         glBindBuffer(GL_ARRAY_BUFFER, buf.vbo);
@@ -329,7 +329,7 @@ void __vkdr1_drawstaticObjectBuffers() {
         glDisableClientState(GL_TEXTURE_COORD_ARRAY);
     }
 }
-void VKDR1_MakeStaticBuffers(std::vector<mesh> objects){
+inline void VKDR1_MakeStaticBuffers(std::vector<mesh> objects){
     printf("[VKDR] making static buffers\n");
     staticObjectBuffers.clear();
 
@@ -429,7 +429,7 @@ void VKDR1_MakeStaticBuffers(std::vector<mesh> objects){
     }
     printf("[VKDR] Succesfully created static object buffers\n");
 }
-void __vkdr1_debug_draw_tetra(cardata& car) {
+inline void __vkdr1_debug_draw_tetra(cardata& car) {
     // Povolíme osvětlení (pokud už není zapnuté)
     glEnable(GL_LIGHTING);
     glEnable(GL_LIGHT0); // nebo jaké máš světlo
@@ -495,7 +495,7 @@ void __vkdr1_debug_draw_tetra(cardata& car) {
         }
     }
 }
-void __vkdr1_debug_draw_sphere(float radius, int segments, int rings, Vec3 pos) {
+inline void __vkdr1_debug_draw_sphere(float radius, int segments, int rings, Vec3 pos) {
     const float PI = 3.1415926535f;
     
     glPushMatrix();
@@ -528,7 +528,7 @@ void __vkdr1_debug_draw_sphere(float radius, int segments, int rings, Vec3 pos) 
     
     glPopMatrix();
 }
-void VKDR1_render()
+inline void VKDR1_render()
 {
     int now_time=SDL_GetTicks64();
     int old_time=now_time;
@@ -830,7 +830,7 @@ void VKDR1_render()
 	return;
 
 }
-void VKDR1_get_gl_info() {
+inline void VKDR1_get_gl_info() {
     printf("[VKDR] getting OpenGL info\n");
     const char* vendor = (const char*)glGetString(GL_VENDOR);
     strncpy(info_vendor, vendor, sizeof(info_vendor) - 1);

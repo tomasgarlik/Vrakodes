@@ -283,7 +283,7 @@ typedef struct {
 	float force_clamp=50000.0f;
 	float x_shift=0.0f;
 	float z_shift=0.0f;
-	bool flat_shading=false;
+	bool flat_shading=true;
 } cardata;
 typedef struct {
 	float sx;
@@ -386,6 +386,8 @@ typedef struct {
 	int pres;
 	int tex_pres;
 	bool shall_render=true; //false if the chunk is behind the camera and shoud not be rendered
+	int ter_x;
+	int ter_z;
 } chunk;
 struct TerrainVertex {
     float x, y, z;
@@ -397,7 +399,7 @@ struct TerrainChunk {
     GLuint ebo;
     GLsizei indexCount;
 };
-TerrainChunk terrainChunks[10];
+inline TerrainChunk terrainChunks[10];
 struct RoadTarget {
     Vec3 start;
     Vec3 end;
@@ -440,4 +442,34 @@ struct OBBHit {
     int   hitAxis   = 1;                    // 0 = lokální X, 1 = lokální Y (strop/podlaha), 2 = lokální Z
     float friction  = 0.0f;                 // b.friction z boxu
     const collision_box* box = nullptr;     // odkaz na trefený box (pro resolve)
+};
+struct ChunkLoadTask {
+    int cz, cx;       // warpnute indexy (do chunks[][] a chunks_with_static_buffers)
+    int ccz, ccx;     // ne-warpnute souradnice sveta (presne jako v puvodnim volani update_static_objects_chunk)
+    int target_lod;
+};
+
+struct ChunkReloadTask {
+    int cz, cx;       // warpnute indexy
+    int ccz, ccx;       // warpnute indexy
+    int target_lod;
+};
+
+struct StaticObjectsPlan {
+    std::vector<std::pair<int, int>> to_unload; // (cz, cx) - warpnute
+    std::vector<ChunkReloadTask>     to_reload;
+    std::vector<ChunkLoadTask>       to_load;
+
+    void clear() {
+        to_unload.clear();
+        to_reload.clear();
+        to_load.clear();
+    }
+
+    bool empty() const {
+        return to_unload.empty() && to_reload.empty() && to_load.empty();
+    }
+	int remaining() const {
+        return (int)(to_unload.size() + to_reload.size() + to_load.size());
+    }
 };

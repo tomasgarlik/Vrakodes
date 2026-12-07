@@ -1,0 +1,6 @@
+# Blender 3.6.23
+# www.blender.org
+mtllib vehicle_frontbar.mtl
+o Plane
+v -0.710782 0.128957 -1.026575
+v 0.686131 0.128957 -1.026575

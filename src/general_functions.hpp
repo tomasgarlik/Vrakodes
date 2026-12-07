@@ -15,12 +15,12 @@
 #include <OpenGL/gl.h>
 #endif
 
-int randint(int min, int max)
+inline int randint(int min, int max)
 {
     return min + rand() % (max - min + 1);
 }
-Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-Vec3 cross(Vec3 a, Vec3 b) { 
+inline Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+inline Vec3 cross(Vec3 a, Vec3 b) { 
     return {a.y*b.z - a.z*b.y, a.z*b.x - a.x*b.z, a.x*b.y - a.y*b.x}; 
 }
 inline float dot(Vec3 a, Vec3 b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
@@ -53,10 +53,7 @@ inline Vec3 normalize(Vec3 a) {
     if (l == 0) return {0,0,1};
     return {a.x/l, a.y/l, a.z/l};
 }
-void compute_normal(
-    const point& p1, const point& p2, const point& p3,
-    float& nx, float& ny, float& nz
-) {
+inline void compute_normal(const point& p1, const point& p2, const point& p3,float& nx, float& ny, float& nz) {
     // Vektory hran trojúhelníku
     Vec3 v1 = {p2.x - p1.x, p2.y - p1.y, p2.z - p1.z};
     Vec3 v2 = {p3.x - p1.x, p3.y - p1.y, p3.z - p1.z};
@@ -76,19 +73,19 @@ void compute_normal(
         nx = 0; ny = 0; nz = 1;  // výchozí normála
     }
 }
-float max(float number){
+inline float max(float number){
     if (number>0.0f){
         return number;
     }
     return -number;
 }
-int max(int number){
+inline int max(int number){
     if (number>0){
         return number;
     }
     return -number;
 }
-bool point_in_triangle(const Vec3& P, const Vec3& T1, const Vec3& T2, const Vec3& T3) {
+inline bool point_in_triangle(const Vec3& P, const Vec3& T1, const Vec3& T2, const Vec3& T3) {
     Vec3 v0 = T3 - T1;
     Vec3 v1 = T2 - T1;
     Vec3 v2 = P - T1;
@@ -105,124 +102,7 @@ bool point_in_triangle(const Vec3& P, const Vec3& T1, const Vec3& T2, const Vec3
     
     return (u >= 0.0f) && (v >= 0.0f) && (u + v <= 1.0f);
 }
-int load_texture(char *filename)
-{
-    SDL_Surface *tex = SDL_LoadBMP(filename);
-    if (!tex) {
-        printf("Error loading texture %s: %s\n", filename, SDL_GetError());
-        return 0;
-    }
-
-    GLuint texture;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
-    // Nahrajeme data do GPU (vždycky jako první)
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB, tex->w, tex->h, 0, GL_BGR, GL_UNSIGNED_BYTE, tex->pixels);
-
-    if (antiastropic_filtering) {
-        float maxAnisotropy = 1.0f;
-        // POZOR: glGetFloatv a glTexParameterf pro anisotropy vyžadují načtené OpenGL extenze!
-        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAnisotropy);
-        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maxAnisotropy);
-
-        // Pro anisotropii musíme vygenerovat mipmapy a nastavit MIPMAP filtr
-        glGenerateMipmap(GL_TEXTURE_2D); 
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    } else {
-        // Bez anisotropie a bez mipmap stačí obyčejný lineární filtr
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    }
-
-    SDL_FreeSurface(tex);
-
-    return texture;
-}
-GLuint load_texture_PNG(char *filename)
-{
-    // 1. Use IMG_Load instead of SDL_LoadBMP
-    SDL_Surface *temp = IMG_Load(filename);
-    if (!temp) {
-        printf("Error loading texture %s: %s\n", filename, IMG_GetError());
-        return 0;
-    }
-
-    // 2. Convert to a guaranteed RGBA format
-    // This ensures that even if the PNG is 8-bit or RGB, OpenGL gets 32-bit RGBA
-    SDL_Surface *tex = SDL_ConvertSurfaceFormat(temp, SDL_PIXELFORMAT_RGBA32, 0);
-    SDL_FreeSurface(temp); 
-
-    if (!tex) return 0;
-
-    GLuint texture;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-
-    // 3. Upload as GL_RGBA
-    // Note: SDL_PIXELFORMAT_RGBA32 usually maps to GL_RGBA on most systems
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tex->w, tex->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex->pixels);
-
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); // X osa se opakuje (dokola)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    SDL_FreeSurface(tex);
-
-    return texture;
-}
-void loadVehicleIcons() {
-    char path_buffer[256]; // Pomocný buffer pro sestavení cesty
-
-    for (int i = 0; i < number_of_vehicles; i++) {
-        // Dynamicky sestavíme cestu: assets/cars/ + jméno + /icon.png
-        snprintf(path_buffer, sizeof(path_buffer), "assets/cars/%s/icon.png", car_names[i].c_str());
-
-        vehicle_icons[i] = IMG_Load(path_buffer);
-
-        if (!vehicle_icons[i]) {
-            printf("[LOAD VEHICLE ICONS] Chyba načítání (%s): %s\n", path_buffer, IMG_GetError());
-        }
-    }
-    printf("Loaded %d vehicle icons\n", number_of_vehicles);
-}
-void load_icons() {
-    const char* paths[] = {
-        "assets/background.png",
-        "assets/background_blured.png",
-        "assets/jezdit.png",
-        "assets/right_arrow.png",
-        "assets/left_arrow.png",
-        "assets/nastaveni.png",
-        "assets/button_background.png"
-    };
-
-    for (int i = 0; i < MAX_ICONS; i++) {
-        icons[i] = IMG_Load(paths[i]);
-        if (!icons[i]) {
-            printf("[LOAD VEHICLE ICONS] Chyba načítání: %s\n", IMG_GetError());
-        }
-    }
-    printf("loaded icons\n");
-}
-void load_map_icons() {
-    const char* paths[] = {
-        "assets/testmap_icon.png",
-        "assets/redmap_icon.png",
-        "assets/mountainmap_icon.png",
-    };
-
-    for (int i = 0; i < MAX_MAPS; i++) {
-        map_icons[i] = IMG_Load(paths[i]);
-        if (!map_icons[i]) {
-            printf("[LOAD MAP ICONS] Chyba načítání: %s\n", IMG_GetError());
-        }
-    }
-    printf("loaded map icons\n");
-}
-float clamp(float value, float min, float max){
+inline float clamp(float value, float min, float max){
     if (value>=max){
         return max;
     } else if (value<=min){
@@ -230,7 +110,7 @@ float clamp(float value, float min, float max){
     }
     return value;
 }
-int clamp(int value, int min, int max){
+inline int clamp(int value, int min, int max){
     if (value>max){
         return max;
     } else if (value<min){
@@ -238,185 +118,7 @@ int clamp(int value, int min, int max){
     }
     return value;
 }
-void lh(std::string text){
-    // text="[h] "+text;
-    // log(text);
-}
-float get_heightmap_pixel(int x, int z, float x_shift=0.0f, float z_shift=0.0f) {
-    // 1. Ošetření posunu (shiftu)
-    x += (int)x_shift;
-    z += (int)z_shift;
-    lh("p2");
-
-    // 2. Korektní Wrap-around (místo fmodf)
-    // Takhle se to dělá u intů pro mapy, co se opakují
-    x %= MAP_SIZE; if (x < 0) x += MAP_SIZE;
-    z %= MAP_SIZE; if (z < 0) z += MAP_SIZE;
-    lh("p3");
-
-    // 3. Totální jistota indexů (Clamp)
-    int cx = x / CHUNK_SIZE;
-    int cz = z / CHUNK_SIZE;
-    lh("p4");
-
-    if (!chunks[cz][cx]->loaded){
-        lh("p5");
-
-        if (!init_chunk(cz,cx,1)){
-            lh("p6");
-            return -1.0f;
-        };
-    }
-    lh("p8");
-    if (!chunks[cz][cx]->generated){
-        lh("p8.5");
-        gen_chunk(cz,cx);
-    }
-    lh("p8.almost9");
-    
-    // Tohle je ten kritický fix pro tvůj Segfault:
-    if (cx >= CHUNKS_SIZE) cx = CHUNKS_SIZE - 1;
-    if (cz >= CHUNKS_SIZE) cz = CHUNKS_SIZE - 1;
-    lh("p9");
-
-    int lx = x % CHUNK_SIZE;
-    int lz = z % CHUNK_SIZE;
-    lh("p10");
-    
-    return chunks[cz][cx]->heightmap[lz][lx];
-}
-float get_heightmap_height(float x, float z, float x_shift=0.0f, float z_shift=0.0f) {
-    int gx0 = (int)x;
-    int gz0 = (int)z;
-
-    // fx a fz MUSÍ být 0.0 až 1.0
-    float fx = x - (float)gx0;
-    float fz = z - (float)gz0;
-
-    // Načteme 4 sousední body i PŘES HRANICE chunků
-    float h1 = get_heightmap_pixel(gx0,     gz0, x_shift, z_shift);
-    float h2 = get_heightmap_pixel(gx0 + 1, gz0, x_shift, z_shift);
-    float h3 = get_heightmap_pixel(gx0,     gz0 + 1, x_shift, z_shift);
-    float h4 = get_heightmap_pixel(gx0 + 1, gz0 + 1, x_shift, z_shift);
-
-    float top = h1 * (1.0f - fx) + h2 * fx;
-    float bottom = h3 * (1.0f - fx) + h4 * fx;
-    return top * (1.0f - fz) + bottom * fz;
-}
-float mapgen_get_heightmap_height(float x, float z, float x_shift=0.0f, float z_shift=0.0f) {
-    if (selected_map==MAP_MOUNTAINMAP){
-        return gen_mountains_pixel(x,z,false);
-    }
-    return get_heightmap_height(x,z);
-}
-void set_heightmap_height(int x, int z, float val) {
-    x = fmodf(x, MAP_SIZE); 
-    if (x < 0) x += MAP_SIZE;
-    z = fmodf(z, MAP_SIZE); 
-    if (z < 0) z += MAP_SIZE;
-    if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-        if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->loaded){init_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE,1);}
-        chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->heightmap[z % CHUNK_SIZE][x % CHUNK_SIZE] = val;
-    }
-}
-/* x and z are world space, not chunk coordinates*/
-void set_chunk_permanency(int x, int z, bool permanent){
-    x = fmodf(x, MAP_SIZE); 
-    if (x < 0) x += MAP_SIZE;
-    z = fmodf(z, MAP_SIZE); 
-    if (z < 0) z += MAP_SIZE;
-    if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-        if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->loaded){init_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE,1);}
-        chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->permanent = permanent;
-    }
-}
-void set_chunk_tex_pres(int x, int z, int tex_pres){
-    x = fmodf(x, MAP_SIZE); 
-    if (x < 0) x += MAP_SIZE;
-    z = fmodf(z, MAP_SIZE); 
-    if (z < 0) z += MAP_SIZE;
-    if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-        if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->loaded){init_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE,1);}
-        chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->tex_pres = tex_pres;
-    }
-}
-int get_chunk_tex_pres(int x, int z){
-    x = fmodf(x, MAP_SIZE); 
-    if (x < 0) x += MAP_SIZE;
-    z = fmodf(z, MAP_SIZE); 
-    if (z < 0) z += MAP_SIZE;
-    if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-        if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->loaded){init_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE,1);}
-        return chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->tex_pres;
-    }
-    return -1;
-}
-void add_heightmap_height(int x, int z, float val) {
-    lh("add heightmap height");
-    x = fmodf(x, MAP_SIZE); 
-    if (x < 0) x += MAP_SIZE;
-    z = fmodf(z, MAP_SIZE); 
-    if (z < 0) z += MAP_SIZE;
-    if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-
-        int cx = x / CHUNK_SIZE;
-        int cz = z / CHUNK_SIZE;
-        
-        if (!chunks[cz][cx]->loaded){
-            lh("5");
-
-            if (!init_chunk(cz, cx, 1)){
-                lh("6");
-            };
-            lh("7");
-        }
-
-        // Tady jsi měl v kódu "=" místo "+=", opravil jsem to:
-        chunks[cz][cx]->heightmap[z % CHUNK_SIZE][x % CHUNK_SIZE] += val;
-    }
-    lh("add heightmap height done");
-
-}
-void set_heightmap_texture(int x, int z, int val) {
-    x = fmodf(x, MAP_SIZE); 
-    if (x < 0) x += MAP_SIZE;
-    z = fmodf(z, MAP_SIZE); 
-    if (z < 0) z += MAP_SIZE;
-    if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-        if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->loaded){init_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE,1);}
-        chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->heightmap_tex[z % CHUNK_SIZE][x % CHUNK_SIZE] = val;
-    }
-}
-uint8_t get_heightmap_texture(int x, int z, float x_shift=0.0f, float z_shift=0.0f) {
-
-
-    x+=(int)x_shift;
-    z+=(int)z_shift;
-
-    x = fmodf(x, MAP_SIZE); 
-
-
-    if (x < 0) x += MAP_SIZE;
-
-    z = fmodf(z, MAP_SIZE); 
-
-    if (z < 0) z += MAP_SIZE;
-    if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
-        if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->loaded){
-            if (!init_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE,1)){
-                return 0;
-            };
-        }
-        if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->generated){
-            gen_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE);
-        }
-        return chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->heightmap_tex[z % CHUNK_SIZE][x % CHUNK_SIZE];
-    }
-
-
-    return 0;
-}
-void wrap_text(char* text, int max_line_width) {
+inline void wrap_text(char* text, int max_line_width) {
     int len = strlen(text);
     int last_space = -1;
     int current_line_len = 0;
@@ -451,11 +153,11 @@ void wrap_text(char* text, int max_line_width) {
         }
     }
 }
-int gpx(int val){
+inline int gpx(int val){
     // return (int)(((float)val/600.0f)*(float)HEIGHT*retina_scale);
     return val;
 }
-ObjNormal rotateNormal(ObjNormal n, float rx, float ry, float rz) {
+inline ObjNormal rotateNormal(ObjNormal n, float rx, float ry, float rz) {
     float sx = sinf(rx), cx = cosf(rx);
     float sy = sinf(ry), cy = cosf(ry);
     float sz = sinf(rz), cz = cosf(rz);
@@ -479,19 +181,19 @@ ObjNormal rotateNormal(ObjNormal n, float rx, float ry, float rz) {
 
     return {x, y, z};
 }
-Vec3 subtract(Vec3 a, Vec3 b) {
+inline Vec3 subtract(Vec3 a, Vec3 b) {
     return { a.x - b.x, a.y - b.y, a.z - b.z };
 }
-Vec3 subtract(point a, point b) {
+inline Vec3 subtract(point a, point b) {
     return { a.x - b.x, a.y - b.y, a.z - b.z };
 }
-Vec3 add(Vec3 a, Vec3 b) {
+inline Vec3 add(Vec3 a, Vec3 b) {
     return { a.x + b.x, a.y + b.y, a.z + b.z };
 }
-Vec3 multiply(Vec3 a, float scalar) {
+inline Vec3 multiply(Vec3 a, float scalar) {
     return { a.x * scalar, a.y * scalar, a.z * scalar };
 }
-float get_angle(float x1, float y1, float x2, float y2) {
+inline float get_angle(float x1, float y1, float x2, float y2) {
     float deltaX = x2 - x1;
     float deltaY = y2 - y1;
 
@@ -506,7 +208,7 @@ float get_angle(float x1, float y1, float x2, float y2) {
 
     return angle;
 }
-void add_unique(std::vector<Vec3>& vec, Vec3 newVal) {
+inline void add_unique(std::vector<Vec3>& vec, Vec3 newVal) {
     // Prohledáme vektor od začátku do konce
     auto it = std::find_if(vec.begin(), vec.end(), [&](const Vec3& v) {
         return v.x == newVal.x && v.y == newVal.y && v.z == newVal.z;
@@ -526,7 +228,7 @@ inline void log(std::string text){
 inline bool in_chunk(float x, float y, int cz, int cx){
     return (x>=(float)(cz*CHUNK_SIZE) && x<(float)(cz*CHUNK_SIZE+CHUNK_SIZE) && y>=(float)(cx*CHUNK_SIZE) && y<(float)(cx*CHUNK_SIZE+CHUNK_SIZE))?true:false;
 }
-Vec3 get_outward_normal(const Vec3& A, const Vec3& B, const Vec3& C, const Vec3& D) {
+inline Vec3 get_outward_normal(const Vec3& A, const Vec3& B, const Vec3& C, const Vec3& D) {
     Vec3 AB = subtract(B, A);
     Vec3 AC = subtract(C, A);
     Vec3 n = cross(AB, AC);
@@ -539,27 +241,13 @@ Vec3 get_outward_normal(const Vec3& A, const Vec3& B, const Vec3& C, const Vec3&
     }
     return n;
 }
-
-// Výsledek raycastu
 struct RaycastResult {
     bool hit;        // true pokud paprsek protnul trojúhelník
     float t;         // vzdálenost od počátku k průsečíku (v jednotkách směrového vektoru)
     float u, v;      // barycentrické souřadnice v trojúhelníku (u + v <= 1, w = 1 - u - v)
     Vec3 point;      // souřadnice průsečíku
 };
-
-// Raycast proti trojúhelníku (Møller–Trumbore algoritmus)
-// origin = počátek paprsku (třeba bod auta)
-// dir = směr paprsku (nemusí být jednotkový, ale musí být nenulový)
-// v0, v1, v2 = vrcholy trojúhelníku (face)
-RaycastResult ray_triangle_intersection(
-    point& origin,
-    point& v0,
-    point& v1,
-    point& v2,
-    Vec3& dir,
-    float epsilon = 0.0001f
-) {
+inline RaycastResult ray_triangle_intersection(point& origin,point& v0,point& v1,point& v2,Vec3& dir,float epsilon = 0.0001f) {
     RaycastResult result = {false, 0.0f, 0.0f, 0.0f, {0,0,0}};
     
     Vec3 edge1 = subtract(v1, v0);
@@ -599,17 +287,17 @@ RaycastResult ray_triangle_intersection(
     
     return result;
 }
-float col(int x){return (float)x/255.0;}
-float sin_deg(float ang){
+inline float col(int x){return (float)x/255.0;}
+inline float sin_deg(float ang){
 	return sin(ang/RAD_DEG);
 }
-float cos_deg(float ang){
+inline float cos_deg(float ang){
 	return cos(ang/RAD_DEG);
 }
 
 // ========== SETTINGS FUNCTIONS ==========
 
-void save_settings(void) {
+inline void save_settings(void) {
     FILE* file = fopen("settings.cfg", "w");
     if (!file) {
         printf("[SAVE SETTINGS] Error opening file for writing\n");
@@ -651,8 +339,7 @@ void save_settings(void) {
     fclose(file);
     printf("[SAVE SETTINGS] Settings saved to settings.cfg\n");
 }
-
-void load_settings(std::string filename="settings.cfg") {
+inline void load_settings(std::string filename="settings.cfg") {
     FILE* file = fopen(filename.c_str(), "r");
     if (!file) {
         printf("[LOAD SETTINGS] File not found, using default values\n");
@@ -703,15 +390,14 @@ t_RAD_DEG = RAD_DEG, t_PI = PI, t_SIMULATION_FREQ = SIMULATION_FREQ, t_shift_int
     fclose(file);
     printf("[LOAD SETTINGS] Settings loaded from settings.cfg\n");
 }
-
-void reset_settings(void) {
+inline void reset_settings(void) {
     load_settings("settings_default.cfg");
     printf("[RESET SETTINGS] All settings reset to defaults\n");
 }
-void menu_go_back(){
+inline void menu_go_back(){
     menu_type=last_menu_type;
 }
-void change_menu(int type){
+inline void change_menu(int type){
     if (menu_type==MENU_TYPE_INTRO){
         last_menu_type=MENU_TYPE_INTRO;
     } else if (menu_type==MENU_TYPE_NONE){
@@ -721,9 +407,6 @@ void change_menu(int type){
     }
     menu_type=type;
 }
-
-
-
 static inline Vec3 v_sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 static inline Vec3 v_add(Vec3 a, Vec3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 static inline Vec3 v_mul(Vec3 a, float s){ return {a.x * s, a.y * s, a.z * s}; }
@@ -734,4 +417,9 @@ static inline Vec3 v_cross(Vec3 a, Vec3 b) {
 static inline Vec3 v_norm(Vec3 v) {
     float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
     return (l > 1e-6f) ? Vec3{v.x / l, v.y / l, v.z / l} : Vec3{0.0f, 1.0f, 0.0f};
+}
+inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_size) {
+    int idx = static_cast<int>(std::floor(pos / chunk_size)) % map_chunks_size;
+    if (idx < 0) idx += map_chunks_size; // Ošetření záporných souřadnic
+    return idx;
 }

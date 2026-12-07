@@ -1074,9 +1074,9 @@
 
   ],
   "objects": [
-    {"type":"wheel","properties":{"p1":90,"p2":91,"pTop":85,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}},
-    {"type":"wheel","properties":{"p1":96,"p2":97,"pTop":84,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}},
-    {"type":"wheel","properties":{"p1":103,"p2":102,"pTop":117,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}},
-    {"type":"wheel","properties":{"p1":108,"p2":109,"pTop":116,"radius":0.35, "rimRadius":0.165, "mass":15.5, "refPressure":20.0, "rollingResistance":0.04, "pacejkaC":1.25, "tireStiffness": 125000.0, "damping": 0.55}}
+    {"type":"wheel","properties":{"p1":90, "p2":91, "pTop":85 ,"radius":0.3, "rimRadius":0.165, "mass":13.5, "refPressure":29.0}},
+    {"type":"wheel","properties":{"p1":96, "p2":97, "pTop":84 ,"radius":0.3, "rimRadius":0.165, "mass":15.5, "refPressure":29.0}},
+    {"type":"wheel","properties":{"p1":103,"p2":102,"pTop":117,"radius":0.3, "rimRadius":0.165, "mass":15.5, "refPressure":29.0}},
+    {"type":"wheel","properties":{"p1":108,"p2":109,"pTop":116,"radius":0.3, "rimRadius":0.165, "mass":15.5, "refPressure":29.0}}
   ]
 }

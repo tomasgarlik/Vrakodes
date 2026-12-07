@@ -340,6 +340,8 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 					y_pos=get_heightmap_height(x_pos, z_pos)+2.0f;
 				}
 				in_car_mode=1;
+				static_plan.clear();
+				chunks_with_static_buffers.clear();
 				if (check_static_objects_update(static_plan)) {
 					apply_static_objects_update(static_plan, 10);
 				}

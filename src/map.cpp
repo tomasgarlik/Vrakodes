@@ -679,9 +679,9 @@ bool check_static_objects_update(StaticObjectsPlan& plan)
     }
 
     // Seřadit od nejvzdálenějšího po nejbližší, aby apply (přes .back()) načetla nejdřív okolí auta
-    // std::sort(plan.to_load.begin(), plan.to_load.end(), [&](const ChunkLoadTask& a, const ChunkLoadTask& b) {
-    //     return raw_chunk_dist_sq(a.ccz, a.ccx) > raw_chunk_dist_sq(b.ccz, b.ccx);
-    // });
+    std::sort(plan.to_load.begin(), plan.to_load.end(), [&](const ChunkLoadTask& a, const ChunkLoadTask& b) {
+        return raw_chunk_dist_sq(a.ccz, a.ccx) > raw_chunk_dist_sq(b.ccz, b.ccx);
+    });
     std::sort(plan.to_reload.begin(), plan.to_reload.end(), [&](const ChunkReloadTask& a, const ChunkReloadTask& b) {
         return raw_chunk_dist_sq(a.ccz, a.ccx) > raw_chunk_dist_sq(b.ccz, b.ccx);
     });

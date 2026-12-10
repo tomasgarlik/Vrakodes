@@ -343,7 +343,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				static_plan.clear();
 				chunks_with_static_buffers.clear();
 				if (check_static_objects_update(static_plan)) {
-					apply_static_objects_update(static_plan, 10);
+					apply_static_objects_update(static_plan, 1);
 				}
 			}
 			if (shall_load_car){

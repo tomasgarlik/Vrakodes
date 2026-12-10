@@ -772,7 +772,7 @@ GLuint load_texture_PNG(char *filename)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); // X osa se opakuje (dokola)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT); // X osa se opakuje (dokola)
     SDL_FreeSurface(tex);
 
     return texture;
@@ -947,9 +947,14 @@ mesh load_obj(const char* obj_path,char* texture_path)
 
 void load_objects(){
     printf("loading objects\n");
-    objects.push_back(load_obj("assets/objects/tree.obj", "assets/objects/textures/tree.png"));
+    objects.push_back(load_obj("assets/objects/vegetation/trees/tree.obj", "assets/objects/vegetation/trees/tree.png"));
     objects.push_back(load_obj("assets/objects/chaloupka.obj", "assets/objects/textures/chaloupka.png"));
-    lqobjects.push_back(load_obj("assets/objects/tree_lowpoly.obj", "assets/objects/textures/tree_lowpoly.png"));
+    objects.push_back(load_obj("assets/objects/vegetation/trees/hightree.obj", "assets/objects/vegetation/trees/hightree.png"));
+    objects.push_back(load_obj("assets/objects/vegetation/trees/smrk.obj", "assets/objects/vegetation/trees/smrk.png"));
+    objects.push_back(load_obj("assets/objects/klady.obj", "assets/objects/vegetation/trees/smrk.png"));
+    lqobjects.push_back(load_obj("assets/objects/vegetation/trees/tree_lowpoly.obj", "assets/objects/vegetation/trees/tree_lowpoly.png"));
     lqobjects.push_back(load_obj("assets/objects/chaloupka.obj", "assets/objects/textures/chaloupka.png"));
+    lqobjects.push_back(load_obj("assets/objects/vegetation/trees/hightree_lowpoly.obj", "assets/objects/vegetation/trees/hightree.png"));
+    lqobjects.push_back(load_obj("assets/objects/vegetation/trees/smrk_lowpoly.obj", "assets/objects/vegetation/trees/smrk.png"));
     printf("loaded objects succesfully\n");
 }

@@ -52,7 +52,7 @@ void main(){
     vec4 texColor = texture(texAlbedo, uv);
     vec3 albedo = texColor.rgb;
     float alpha = texColor.a;
-    if(alpha < 0.01) discard;
+    if(alpha < 0.99) discard;
 
     vec3 N = normalize(normal);
     vec3 L = normalize(lpos - fragPos);

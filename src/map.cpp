@@ -300,27 +300,54 @@ inline int wrap_chunk(int c) {
 }
 void rend_map_terrain(int cx, int cz)
 {
-    // Maximální výškový rozdíl (v metrech) mezi sousedními body, kdy se ještě použije smooth shading.
-    // Větší skoky (útesy, příkopy, schody) zůstanou ostré (flat shading).
+    int wcx = wrap_index(cx, CHUNKS_SIZE);
+    int wcz = wrap_index(cz, CHUNKS_SIZE);
+    chunk* c = chunks[wcz][wcx];
+    if (!c) return;
+
+    c->ter_x = cx;
+    c->ter_z = cz;
+
     const float smooth_max_delta = 0.5f;
 
+    // 1. Nastavení detailu podle LOD
+    int base_step = (c->tex_pres > 0) ? c->tex_pres : tex_pres;
+    if (base_step < 1) base_step = 1;
 
-    // Výpočet plynulé normály v jednom vrcholu z okolních bodů heightmapy
-    auto compute_smooth_normal = [&](int wx, int wz, float hy, int step) -> ObjNormal {
-        float hL = get_heightmap_height((float)wrap_map(wx - step), (float)wrap_map(wz));
-        float hR = get_heightmap_height((float)wrap_map(wx + step), (float)wrap_map(wz));
-        float hD = get_heightmap_height((float)wrap_map(wx), (float)wrap_map(wz - step));
-        float hU = get_heightmap_height((float)wrap_map(wx), (float)wrap_map(wz + step));
+    int min_step;
+    float height_tolerance;
 
-        // Pokud je sousední bod za ostrým zlomem, nebereme ho do průměru normály
-        if (fabsf(hL - hy) >= smooth_max_delta * (float)step) hL = hy;
-        if (fabsf(hR - hy) >= smooth_max_delta * (float)step) hR = hy;
-        if (fabsf(hD - hy) >= smooth_max_delta * (float)step) hD = hy;
-        if (fabsf(hU - hy) >= smooth_max_delta * (float)step) hU = hy;
+    if (c->lod <= 0) {
+        min_step = base_step;
+        height_tolerance = 0.001f;
+    } else {
+        min_step = (int)((float)base_step * ((float)(c->lod + 1) * lod_factor));
+        height_tolerance = 0.05f + (float)c->lod * 0.25f;
+    }
 
-        float nx = hL - hR;
-        float ny = 2.0f * (float)step;
-        float nz = hD - hU;
+    if (min_step < 1) min_step = 1;
+    if (min_step > CHUNK_SIZE) min_step = CHUNK_SIZE;
+
+    int chunk_x0 = cx * CHUNK_SIZE;
+    int chunk_x1 = chunk_x0 + CHUNK_SIZE;
+    int chunk_z0 = cz * CHUNK_SIZE;
+    int chunk_z1 = chunk_z0 + CHUNK_SIZE;
+
+    // 2. Výpočet plynulé normály
+    auto compute_smooth_normal = [&](int wx, int wz, float hy, int step_x, int step_z) -> ObjNormal {
+        float hL = get_heightmap_height((float)wrap_map(wx - step_x), (float)wrap_map(wz));
+        float hR = get_heightmap_height((float)wrap_map(wx + step_x), (float)wrap_map(wz));
+        float hD = get_heightmap_height((float)wrap_map(wx), (float)wrap_map(wz - step_z));
+        float hU = get_heightmap_height((float)wrap_map(wx), (float)wrap_map(wz + step_z));
+
+        if (fabsf(hL - hy) >= smooth_max_delta * (float)step_x) hL = hy;
+        if (fabsf(hR - hy) >= smooth_max_delta * (float)step_x) hR = hy;
+        if (fabsf(hD - hy) >= smooth_max_delta * (float)step_z) hD = hy;
+        if (fabsf(hU - hy) >= smooth_max_delta * (float)step_z) hU = hy;
+
+        float nx = (hL - hR) / (2.0f * (float)step_x);
+        float ny = 1.0f;
+        float nz = (hD - hU) / (2.0f * (float)step_z);
         float len = sqrtf(nx * nx + ny * ny + nz * nz);
         if (len > 0.00001f) {
             nx /= len; ny /= len; nz /= len;
@@ -330,27 +357,27 @@ void rend_map_terrain(int cx, int cz)
         return {nx, ny, nz};
     };
 
-    // Vytvoření jednoho čtverce terénu (2 trojúhelníky) se smooth nebo flat shadingem
-    auto add_terrain_quad = [&](mesh& m, int grid_x, int grid_z, int step) {
+    // 3. Přidání jednoho obdélníku/čtverce terénu (včetně skirts proti dírám)
+    auto add_terrain_quad = [&](mesh& m, int grid_x, int grid_z, int w, int h) {
         int aaa  = wrap_map(grid_z);
         int bbb  = wrap_map(grid_x);
-        int aaa2 = wrap_map(grid_z + step);
-        int bbb2 = wrap_map(grid_x + step);
+        int aaa2 = wrap_map(grid_z + h);
+        int bbb2 = wrap_map(grid_x + w);
 
         point p1, p2, p3, p4;
-        p1.x = (float)(grid_x + step);
+        p1.x = (float)(grid_x + w);
         p1.y = get_heightmap_height((float)bbb2, (float)aaa2);
-        p1.z = (float)(grid_z + step);
+        p1.z = (float)(grid_z + h);
 
         p2.x = (float)grid_x;
         p2.y = get_heightmap_height((float)bbb, (float)aaa2);
-        p2.z = (float)(grid_z + step);
+        p2.z = (float)(grid_z + h);
 
         p3.x = (float)grid_x;
         p3.y = get_heightmap_height((float)bbb, (float)aaa);
         p3.z = (float)grid_z;
 
-        p4.x = (float)(grid_x + step);
+        p4.x = (float)(grid_x + w);
         p4.y = get_heightmap_height((float)bbb2, (float)aaa);
         p4.z = (float)grid_z;
 
@@ -358,10 +385,10 @@ void rend_map_terrain(int cx, int cz)
         float max_y = std::max(std::max(p1.y, p2.y), std::max(p3.y, p4.y));
         bool use_smooth = (max_y - min_y) < smooth_max_delta;
 
-        m.uvs.push_back({0.0f,        (float)step});
-        m.uvs.push_back({(float)step, (float)step});
-        m.uvs.push_back({(float)step, 0.0f});
-        m.uvs.push_back({0.0f,        0.0f});
+        m.uvs.push_back({0.0f,     (float)h});
+        m.uvs.push_back({(float)w, (float)h});
+        m.uvs.push_back({(float)w, 0.0f});
+        m.uvs.push_back({0.0f,     0.0f});
 
         m.vertices.push_back({p1.x, p1.y, p1.z}); // size - 4
         m.vertices.push_back({p2.x, p2.y, p2.z}); // size - 3
@@ -388,19 +415,19 @@ void rend_map_terrain(int cx, int cz)
         f2.v[2]  = v_base - 4; // p1
 
         if (use_smooth) {
-            m.normals.push_back(compute_smooth_normal(grid_x + step, grid_z + step, p1.y, step)); // n1
-            m.normals.push_back(compute_smooth_normal(grid_x,        grid_z + step, p2.y, step)); // n2
-            m.normals.push_back(compute_smooth_normal(grid_x,        grid_z,        p3.y, step)); // n3
-            m.normals.push_back(compute_smooth_normal(grid_x + step, grid_z,        p4.y, step)); // n4
+            m.normals.push_back(compute_smooth_normal(grid_x + w, grid_z + h, p1.y, w, h));
+            m.normals.push_back(compute_smooth_normal(grid_x,     grid_z + h, p2.y, w, h));
+            m.normals.push_back(compute_smooth_normal(grid_x,     grid_z,     p3.y, w, h));
+            m.normals.push_back(compute_smooth_normal(grid_x + w, grid_z,     p4.y, w, h));
 
             int vn_base = (int)m.normals.size();
-            f.vn[0]  = vn_base - 1; // n4
-            f.vn[1]  = vn_base - 2; // n3
-            f.vn[2]  = vn_base - 3; // n2
+            f.vn[0]  = vn_base - 1;
+            f.vn[1]  = vn_base - 2;
+            f.vn[2]  = vn_base - 3;
 
-            f2.vn[0] = vn_base - 1; // n4
-            f2.vn[1] = vn_base - 3; // n2
-            f2.vn[2] = vn_base - 4; // n1
+            f2.vn[0] = vn_base - 1;
+            f2.vn[1] = vn_base - 3;
+            f2.vn[2] = vn_base - 4;
         } else {
             auto calc_tri_normal = [](const point& a, const point& b, const point& c) -> ObjNormal {
                 float e1x = b.x - a.x, e1y = b.y - a.y, e1z = b.z - a.z;
@@ -415,8 +442,8 @@ void rend_map_terrain(int cx, int cz)
                 return {nx, ny, nz};
             };
 
-            m.normals.push_back(calc_tri_normal(p4, p3, p2)); // fn1 pro f
-            m.normals.push_back(calc_tri_normal(p4, p2, p1)); // fn2 pro f2
+            m.normals.push_back(calc_tri_normal(p4, p3, p2));
+            m.normals.push_back(calc_tri_normal(p4, p2, p1));
 
             int vn_base = (int)m.normals.size();
             f.vn[0] = f.vn[1] = f.vn[2] = vn_base - 2;
@@ -425,53 +452,130 @@ void rend_map_terrain(int cx, int cz)
 
         m.faces.push_back(f);
         m.faces.push_back(f2);
+
+        // Skirts (svislé lemy dolů) proti T-junction dírám u sloučených čtverců a okrajů chunku
+        bool is_merged = (w > min_step || h > min_step);
+        bool on_chunk_border = (grid_x == chunk_x0 || grid_x + w == chunk_x1 ||
+                                grid_z == chunk_z0 || grid_z + h == chunk_z1);
+
+        if (is_merged || on_chunk_border) {
+            float skirt_depth = height_tolerance * 2.0f + 0.15f;
+
+            auto add_skirt_edge = [&](const point& a, const point& b) {
+                point a_low = {a.x, a.y - skirt_depth, a.z};
+                point b_low = {b.x, b.y - skirt_depth, b.z};
+
+                m.vertices.push_back({a.x,     a.y,     a.z});     // base - 4
+                m.vertices.push_back({b.x,     b.y,     b.z});     // base - 3
+                m.vertices.push_back({a_low.x, a_low.y, a_low.z}); // base - 2
+                m.vertices.push_back({b_low.x, b_low.y, b_low.z}); // base - 1
+
+                m.uvs.push_back({0.0f, 0.0f});
+                m.uvs.push_back({1.0f, 0.0f});
+                m.uvs.push_back({0.0f, 1.0f});
+                m.uvs.push_back({1.0f, 1.0f});
+
+                m.normals.push_back({0.0f, 1.0f, 0.0f});
+
+                int vb  = (int)m.vertices.size();
+                int vtb = (int)m.uvs.size();
+                int vnb = (int)m.normals.size() - 1;
+
+                ObjFace sf1, sf2;
+                sf1.v[0] = vb - 4; sf1.v[1] = vb - 2; sf1.v[2] = vb - 3;
+                sf1.vt[0] = vtb - 4; sf1.vt[1] = vtb - 2; sf1.vt[2] = vtb - 3;
+                sf1.vn[0] = sf1.vn[1] = sf1.vn[2] = vnb;
+
+                sf2.v[0] = vb - 3; sf2.v[1] = vb - 2; sf2.v[2] = vb - 1;
+                sf2.vt[0] = vtb - 3; sf2.vt[1] = vtb - 2; sf2.vt[2] = vtb - 1;
+                sf2.vn[0] = sf2.vn[1] = sf2.vn[2] = vnb;
+
+                m.faces.push_back(sf1);
+                m.faces.push_back(sf2);
+            };
+
+            add_skirt_edge(p4, p3);
+            add_skirt_edge(p3, p2);
+            add_skirt_edge(p2, p1);
+            add_skirt_edge(p1, p4);
+        }
     };
 
-    int wcx = wrap_index(cx, CHUNKS_SIZE);
-    int wcz = wrap_index(cz, CHUNKS_SIZE);
-    chunk* c = chunks[wcz][wcx];
-    c->ter_x=cx;
-    c->ter_z=cz;
-    if (!c) return;
-
-    int step;
-    if (c->lod <= 0) {
-        step = c->tex_pres;
-        if (step <= 0) step = tex_pres;
-    } else {
-        step = (int)((float)tex_pres * ((float)(c->lod + 1) * lod_factor));
+    // 4. Příprava meshů pro všech 10 textur najednou
+    mesh meshes[10];
+    for (int k = 0; k < 10; k++) {
+        meshes[k].castShadow = false;
+        meshes[k].texture = textures[k];
+        meshes[k].x = 0.0f;
+        meshes[k].y = 0.0f;
+        meshes[k].z = 0.0f;
     }
 
-    if (step < 1) step = 1;
-    if (step > CHUNK_SIZE) step = CHUNK_SIZE;
+    // 5. Rekurzivní Quadtree dělení
+    auto subdivide = [&](auto&& self, int x, int z, int w, int h) -> void {
+        int tex0 = get_heightmap_texture(wrap_map(x), wrap_map(z));
 
-    int chunk_x0 = cx * CHUNK_SIZE;
-    int chunk_x1 = chunk_x0 + CHUNK_SIZE;
-    int chunk_z0 = cz * CHUNK_SIZE;
-    int chunk_z1 = chunk_z0 + CHUNK_SIZE;
+        if (w <= min_step && h <= min_step) {
+            if (tex0 >= 0 && tex0 < 10) {
+                add_terrain_quad(meshes[tex0], x, z, w, h);
+            }
+            return;
+        }
 
-    for (int k = 0; k < 10; k++) {
-        mesh m;
-        m.castShadow = false;
-        m.texture = textures[k];
-        m.x = 0.0f;
-        m.y = 0.0f;
-        m.z = 0.0f;
+        float h00 = get_heightmap_height((float)wrap_map(x),     (float)wrap_map(z));
+        float h10 = get_heightmap_height((float)wrap_map(x + w), (float)wrap_map(z));
+        float h01 = get_heightmap_height((float)wrap_map(x),     (float)wrap_map(z + h));
+        float h11 = get_heightmap_height((float)wrap_map(x + w), (float)wrap_map(z + h));
 
-        for (int i = chunk_z0; i < chunk_z1; i += step) {
-            for (int j = chunk_x0; j < chunk_x1; j += step) {
-                int aaa = wrap_map(i);
-                int bbb = wrap_map(j);
-                if (get_heightmap_texture(bbb, aaa) != k) {
-                    continue;
+        bool can_merge = true;
+
+        for (int pz = z; pz <= z + h && can_merge; pz += min_step) {
+            float tz = (float)(pz - z) / (float)h;
+            for (int px = x; px <= x + w; px += min_step) {
+                if (px < x + w && pz < z + h) {
+                    if (get_heightmap_texture(wrap_map(px), wrap_map(pz)) != tex0) {
+                        can_merge = false;
+                        break;
+                    }
                 }
 
-                add_terrain_quad(m, j, i, step);
+                float tx = (float)(px - x) / (float)w;
+                float h_interp = (1.0f - tx) * (1.0f - tz) * h00
+                               + tx          * (1.0f - tz) * h10
+                               + (1.0f - tx) * tz          * h01
+                               + tx          * tz          * h11;
+
+                float h_real = get_heightmap_height((float)wrap_map(px), (float)wrap_map(pz));
+                if (fabsf(h_real - h_interp) > height_tolerance) {
+                    can_merge = false;
+                    break;
+                }
             }
         }
 
-        if (!m.faces.empty()) {
-            c->static_objects.push_back(m);
+        if (can_merge) {
+            if (tex0 >= 0 && tex0 < 10) {
+                add_terrain_quad(meshes[tex0], x, z, w, h);
+            }
+            return;
+        }
+
+        int w1 = (w > min_step) ? (w / 2) : w;
+        int w2 = w - w1;
+        int h1 = (h > min_step) ? (h / 2) : h;
+        int h2 = h - h1;
+
+        self(self, x, z, w1, h1);
+        if (w2 > 0) self(self, x + w1, z, w2, h1);
+        if (h2 > 0) self(self, x, z + h1, w1, h2);
+        if (w2 > 0 && h2 > 0) self(self, x + w1, z + h1, w2, h2);
+    };
+
+    subdivide(subdivide, chunk_x0, chunk_z0, CHUNK_SIZE, CHUNK_SIZE);
+
+    for (int k = 0; k < 10; k++) {
+        if (!meshes[k].faces.empty()) {
+            c->static_objects.push_back(std::move(meshes[k]));
         }
     }
 }
@@ -1226,18 +1330,19 @@ void gen_forest(float cx, float cz, float radius, int density = 50) {
         float tree_h = mapgen_get_heightmap_height(j, k);
         if (tree_h>300.0f){continue;} // moc vysoko, žádný strom
 
+        add_tree(k,j);
         // vytvoření kolizního boxu
-        collision_box box;
-        box.sx = j - 0.4f;
-        box.sy = tree_h;
-        box.sz = k - 0.4f;
-        box.ex = j + 0.4f;
-        box.ey = tree_h + 2.0f;
-        box.ez = k + 0.4f;
-        add_collision_box_to_world(box);
+        // collision_box box;
+        // box.sx = j - 0.4f;
+        // box.sy = tree_h;
+        // box.sz = k - 0.4f;
+        // box.ex = j + 0.4f;
+        // box.ey = tree_h + 2.0f;
+        // box.ez = k + 0.4f;
+        // add_collision_box_to_world(box);
 
-        // přidání vizuálního objektu stromu
-        add_object_to_world(j, tree_h, k, 0);
+        // // přidání vizuálního objektu stromu
+        // add_object_to_world(j, tree_h, k, 0);
     }
 }
 void add_retarder(float x, float y, float z, float roty){
@@ -1400,21 +1505,22 @@ void gen_map_other()
         for (i=0;i<80;i++){
             j=randint(50, 100);
             k=randint(50, 100);
-            tree_h=mapgen_get_heightmap_height((float)j,(float)k);
-            collision_box box={};
-            box.sx=(float)j-0.4f;
-            box.sy=tree_h;
-            box.sz=(float)k-0.4f;
-            box.ex=(float)j+0.4f;
-            box.ey=tree_h+2.0f;
-            box.ez=(float)k+0.4f;
-            add_collision_box_to_world(box);
-            collision_boxes_count++;
-            if (j>TREE_QUALITY_DISTANCE || k>TREE_QUALITY_DISTANCE){
-                add_object_to_world((float)j, tree_h, (float)k, 0);
-            } else {
-                add_object_to_world((float)j, tree_h, (float)k, 0);
-            }
+            add_tree(k,j);
+            // tree_h=mapgen_get_heightmap_height((float)j,(float)k);
+            // collision_box box={};
+            // box.sx=(float)j-0.4f;
+            // box.sy=tree_h;
+            // box.sz=(float)k-0.4f;
+            // box.ex=(float)j+0.4f;
+            // box.ey=tree_h+2.0f;
+            // box.ez=(float)k+0.4f;
+            // add_collision_box_to_world(box);
+            // collision_boxes_count++;
+            // if (j>TREE_QUALITY_DISTANCE || k>TREE_QUALITY_DISTANCE){
+            //     add_object_to_world((float)j, tree_h, (float)k, 0);
+            // } else {
+            //     add_object_to_world((float)j, tree_h, (float)k, 0);
+            // }
         }
 
 
@@ -1935,19 +2041,41 @@ void plan_road_network_2(float spacing, std::vector<Vec3>& starts, std::vector<V
 }
 void add_tree(int x, int y){
     float tree_h = mapgen_get_heightmap_height(y, x);
-
-    // vytvoření kolizního boxu
+    int type=randint(0,2);
     collision_box box={};
-    box.sx = y - 0.4f;
-    box.sy = tree_h;
-    box.sz = x - 0.4f;
-    box.ex = y + 0.4f;
-    box.ey = tree_h + 2.0f;
-    box.ez = x + 0.4f;
+    int obj=0;
+    if (type==0){
+        // vytvoření kolizního boxu
+        box.sx = y - 0.4f;
+        box.sy = tree_h;
+        box.sz = x - 0.4f;
+        box.ex = y + 0.4f;
+        box.ey = tree_h + 2.0f;
+        box.ez = x + 0.4f;
+        obj=0;
+    } else if (type==1){
+        // vytvoření kolizního boxu
+        box.sx = y - 0.4f;
+        box.sy = tree_h;
+        box.sz = x - 0.4f;
+        box.ex = y + 0.4f;
+        box.ey = tree_h + 3.0f;
+        box.ez = x + 0.4f;
+        obj=2;
+    } else if (type==2){
+        // vytvoření kolizního boxu
+        box.sx = y - 0.4f;
+        box.sy = tree_h;
+        box.sz = x - 0.4f;
+        box.ex = y + 0.4f;
+        box.ey = tree_h + 5.0f;
+        box.ez = x + 0.4f;
+        obj=3;
+    }
     add_collision_box_to_world(box);
 
     // přidání vizuálního objektu stromu
-    add_object_to_world(y, tree_h, x, 0);
+    add_object_to_world(y, tree_h, x, obj);
 }
 // void make_village(float x, float y, int houses){
 //     chaloupky.push_back({y, x});

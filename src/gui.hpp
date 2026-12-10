@@ -839,7 +839,7 @@ void display_settings(){
     itemy = 100;
     display_slider_float(itemx, itemy, t_min_fps, 1.0f, 120.0f, "Min FPS for real time");
     display_slider_float(itemx, itemy, t_render_distance, 1.0f, 100000.0f, "Render Distance (M)", 2.0f);
-    display_slider_float(itemx, itemy, t_slomo_slowness, 1.5f, 1000.0f, "Slomo Factor");
+    display_slider_float(itemx, itemy, t_slomo_slowness, 1.5f, 100.0f, "Slomo Factor", 1.5f);
     display_slider_float(itemx, itemy, t_light_ambient, 0.0f, 1.0f, "Ambient Light");
     display_slider_float(itemx, itemy, t_zoom_fov, 0.1f, 120.0f, "Zoom FOV");
     display_slider_float(itemx, itemy, t_shadow_range, 1.0f, 100000.0f, "Shadow Range", 2.0f);

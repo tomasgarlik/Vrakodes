@@ -28,7 +28,6 @@ void calculate_ballz_collisions_point(point& p, int this_car_ind);
 void calculate_ballz_collisions(int this_car_ind);
 void calculate_terrain_collisions(point& p, float dt);
 void calculate_OBB_collisions(point& p, float dt, float x_shift, float z_shift);
-
 void apply_force_dir(point &from, point &to, float force, float dt)
 {
     float dx = to.x - from.x;
@@ -159,13 +158,9 @@ static void simulate_car_range(int begin, int end, float dt) {
             }
 
 
-            if (carr.steering_type == 1) {
-                apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.engine_force + (carr.engine_force * volant_pos), dt);
-                apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], carr.engine_force - (carr.engine_force * volant_pos), dt);
-            } else {
-                apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.engine_force, dt);
-                apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], carr.engine_force, dt);
-            }
+            
+            apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.engine_force, dt);
+            apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], carr.engine_force, dt);
         }
     }
 }
@@ -412,11 +407,13 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
             joint_extra &je = carr.joints_extra[i];
             point &a = carr.points[jc.p1];
             point &b = carr.points[jc.p2];
-            if (je.attribute == 5) {
-                jc.rest_len = je.default_rest_len - (je.default_rest_len * carr.volant_pos * carr.max_steer);
-            }
-            if (je.attribute == 6) {
-                jc.rest_len = je.default_rest_len + (je.default_rest_len * carr.volant_pos * carr.max_steer);
+            if (carr.steering_type==0){
+                if (je.attribute == 5) {
+                    jc.rest_len = je.default_rest_len - (je.default_rest_len * carr.volant_pos * carr.max_steer);
+                }
+                if (je.attribute == 6) {
+                    jc.rest_len = je.default_rest_len + (je.default_rest_len * carr.volant_pos * carr.max_steer);
+                }
             }
             float dx = b.x - a.x;
             float dy = b.y - a.y;
@@ -450,7 +447,10 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
                 carr.breaking_score += get_joint_damage_score(je.default_rest_len, jc.rest_len);
             }
         }
-
+        if (carr.steering_type==1){
+            apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.steer_speed*carr.volant_pos, dt);
+            apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], -carr.steer_speed*carr.volant_pos, dt);
+        }
         carr.breaking_score /= (float)std::max(1, carr.active_joints_count);
         for (int i = 0; i < carr.points_count; i++) {
             point &p = carr.points[i];

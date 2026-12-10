@@ -71,6 +71,7 @@ void progress_bar(float progress, const std::string& text);
 bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate, float roadpart_size);
 bool check_static_objects_update(StaticObjectsPlan& plan);
 int apply_static_objects_update(StaticObjectsPlan& plan, int max_chunks_per_frame);
+void add_tree(int x, int y);
 
 //vkdr2
 void VKDR2_setup(int width,int height);

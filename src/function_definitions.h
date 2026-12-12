@@ -50,7 +50,7 @@ GLuint load_texture_PNG(char *filename);
 void loadVehicleIcons();
 void load_icons();
 void load_map_icons();
-mesh load_obj(const char* obj_path,char* texture_path);
+mesh load_obj(const char* obj_path,char* texture_path, bool lod_hide=false);
 
 
 //car.hpp

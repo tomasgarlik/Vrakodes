@@ -351,6 +351,7 @@ struct mesh {
 	float y;
 	float z;
 	bool castShadow;
+	bool lod_hide=false;
 	mesh() : texture(0), texture_type(0), x(0.0f), y(0.0f), z(0.0f), castShadow(true) {}
 };
 struct MeshBuffer {

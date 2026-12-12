@@ -591,7 +591,7 @@ void rend_map_other(chunk* c)
         } else {
             m=lqobjects[c->objects[i]];
         }
-
+        if (m.lod_hide && c->lod>1){continue;}
         if (m.texture_type == 1) {
             m.texture = textures[m.texture];
         } else {
@@ -901,7 +901,7 @@ void add_collision_box_to_world(collision_box box) {
     if (target == NULL) return;
 
     // 5. Uložení celého boxu
-    if (target->collision_boxes_count < 500) {
+    if (target->collision_boxes_count < 5000) {
         // V C můžeš struktury kopírovat takhle jednoduše přiřazením
         target->collision_boxes[target->collision_boxes_count] = box;
         target->collision_boxes_count++;

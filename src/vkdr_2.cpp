@@ -706,6 +706,10 @@ void __VKDR2_debug_draw(Mat4 vp) {
     debug_data.clear(); // clear every frame
 }
 void VKDR2_MakeStaticBuffers(chunk* c, const std::vector<mesh>& objects){
+    for (auto& b : c->staticBuffers) {
+        glDeleteVertexArrays(1, &b.vao);
+        glDeleteBuffers(1, &b.vbo);
+    }
     c->staticBuffers.clear();
     if(objects.empty()) return;
     std::map<std::pair<int,bool>,std::vector<const mesh*>> grouped;

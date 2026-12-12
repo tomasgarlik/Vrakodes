@@ -1,3 +1,3 @@
 //make center lines to road
-continue with replacing wheels
-make chunks not dissapear at rot 0
+//make chunks not dissapear at rot 0
+make rare klady spawn verticaly

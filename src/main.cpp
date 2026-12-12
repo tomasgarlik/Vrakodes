@@ -324,6 +324,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				}
 				mapgen=false;
 				gen_heightmap_roads();
+				place_trees();
 				progress_bar(0.9f, "Finishing...");
 				init_collision_boxes();
 				if (selected_map==1){
@@ -342,9 +343,9 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				in_car_mode=1;
 				static_plan.clear();
 				chunks_with_static_buffers.clear();
-				if (check_static_objects_update(static_plan)) {
-					apply_static_objects_update(static_plan, 1);
-				}
+				// if (check_static_objects_update(static_plan)) {
+				// 	apply_static_objects_update(static_plan, 1);
+				// }
 			}
 			if (shall_load_car){
 				// shall_load_car=false;
@@ -473,47 +474,6 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 		}
 		log("done");
 		check_for_chunks_visible();
-		render();
-		render_imgui();
-		log("swapwindow");
-		SDL_GL_SwapWindow(window);
-		process_times[2] = SDL_GetTicks64() - last_t;
-		last_t = SDL_GetTicks64();
-		int render_process_sum=0;
-		for (i=0;i<RENDER_PROCESS_COUNT-1;i++){
-			render_process_sum+=render_process_times[i];
-		}
-		render_process_times[RENDER_PROCESS_COUNT-1]=process_times[2]-render_process_sum;
-		process_times[3] = SDL_GetTicks64() - last_t;
-		last_t = SDL_GetTicks64();
-		log("audio");
-		audio_set_speed(1.0f+cars[driving_car].velocity/cars[driving_car].sound_divider);
-		audio_update();
-		process_times[4] = SDL_GetTicks64() - last_t;
-		last_t = SDL_GetTicks64();
-		//draw_hud(data_on_screen);
-		log("simulation");
-		if (!paused && menu_type==0){
-			if (slomo){
-				step_simulation((1.0f/fps)/slomo_slowness);
-			} else {
-				if (fps>=MIN_REALTIME_FPS){
-					step_simulation(1.0f/fps);
-					snprintf(warning_text, sizeof(warning_text), "Simulation running in real-time.");
-				} else {
-					step_simulation(0.05);
-					snprintf(warning_text, sizeof(warning_text), "! Your FPS is to low to run the simulation in real time !\nThe minimum FPS to run in real time is %d.", MIN_REALTIME_FPS);
-				}
-			}
-		} else if (nextframe && menu_type==0){
-			step_simulation(1.0f/SIMULATION_FREQ*collision_skip_rate);
-		}
-		process_times[5] = SDL_GetTicks64() - last_t;
-		last_t = SDL_GetTicks64();
-		game_time=((float)timestart/1000.0f)-game_start;
-
-
-
 		if (!check_in_progress){
 			if (abs(last_x_pos-x_pos)>render_distance*rerender_interval || abs(last_z_pos-z_pos)>render_distance*rerender_interval){
 				if (static_plan.remaining()!=0){
@@ -565,6 +525,45 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				check_in_progress = false;
 			}
 		}
+		render();
+		render_imgui();
+		log("swapwindow");
+		SDL_GL_SwapWindow(window);
+		process_times[2] = SDL_GetTicks64() - last_t;
+		last_t = SDL_GetTicks64();
+		int render_process_sum=0;
+		for (i=0;i<RENDER_PROCESS_COUNT-1;i++){
+			render_process_sum+=render_process_times[i];
+		}
+		render_process_times[RENDER_PROCESS_COUNT-1]=process_times[2]-render_process_sum;
+		process_times[3] = SDL_GetTicks64() - last_t;
+		last_t = SDL_GetTicks64();
+		log("audio");
+		audio_set_speed(1.0f+cars[driving_car].velocity/cars[driving_car].sound_divider);
+		audio_update();
+		process_times[4] = SDL_GetTicks64() - last_t;
+		last_t = SDL_GetTicks64();
+		//draw_hud(data_on_screen);
+		log("simulation");
+		if (!paused && menu_type==0){
+			if (slomo){
+				step_simulation((1.0f/fps)/slomo_slowness);
+			} else {
+				if (fps>=MIN_REALTIME_FPS){
+					step_simulation(1.0f/fps);
+					snprintf(warning_text, sizeof(warning_text), "Simulation running in real-time.");
+				} else {
+					step_simulation(0.05);
+					snprintf(warning_text, sizeof(warning_text), "! Your FPS is to low to run the simulation in real time !\nThe minimum FPS to run in real time is %d.", MIN_REALTIME_FPS);
+				}
+			}
+		} else if (nextframe && menu_type==0){
+			step_simulation(1.0f/SIMULATION_FREQ*collision_skip_rate);
+		}
+		process_times[5] = SDL_GetTicks64() - last_t;
+		last_t = SDL_GetTicks64();
+		game_time=((float)timestart/1000.0f)-game_start;
+		
 		
 		voxel_debug=(debug.mode==3);
 		process_times[6] = SDL_GetTicks64() - last_t;

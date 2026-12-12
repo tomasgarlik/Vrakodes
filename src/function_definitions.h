@@ -1,3 +1,4 @@
+#pragma once
 void change_driving_car_vars();
 void quit(int code);
 int handle_key(SDL_Keysym keysym, SDL_Window* screen);
@@ -68,10 +69,16 @@ void create_cube(float x, float y, float z, float scx, float scy, float scz, flo
 void create_cube(float x, float y, float z, float scx, float scy, float scz, float rx, float ry, float rz, int tex_id, float friction, bool castShadow);
 void load_objects();
 void progress_bar(float progress, const std::string& text);
-bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate, float roadpart_size);
 bool check_static_objects_update(StaticObjectsPlan& plan);
 int apply_static_objects_update(StaticObjectsPlan& plan, int max_chunks_per_frame);
 void add_tree(int x, int y);
+void place_trees();
+//road.hpp
+bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate, float roadpart_size);
+// V souboru .h (tady jsou výchozí hodnoty)
+void gen_road_2(Vec3 start, Vec3 end, float width, float roadpart_size,
+                int samples = 15, float max_offset_ratio = 0.35f,
+                float height_weight = 2.0f, float dist_weight = 0.5f);
 
 //vkdr2
 void VKDR2_setup(int width,int height);

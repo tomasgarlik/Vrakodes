@@ -411,19 +411,7 @@ void load_car_mesh(cardata& car) {
     }
     car.roughness = load_texture_PNG(path);
     if (!car.roughness) { car.roughness = texture; }
-
-    snprintf(path, sizeof(path), "assets/cars/%s/specular.png", car_name.c_str());
-    car.specular = load_texture_PNG(path);
-    if (!car.specular) { car.specular = texture; }
-
-    snprintf(path, sizeof(path), "assets/cars/%s/metallic.png", car_name.c_str());
-    car.metallic = load_texture_PNG(path);
-    if (!car.metallic) { car.metallic = texture; }
-
-    snprintf(path, sizeof(path), "assets/cars/%s/normal.png", car_name.c_str());
-    car.normal = load_texture_PNG(path);
-    if (!car.normal) { car.normal = texture; }
-
+    printf("    [load car mesh] parsing...\n");
     // 2. Načtení karoserie (skupiny 0 až MAX_GROUPS - 1)
     for (int brnchv = 0; brnchv < MAX_GROUPS; brnchv++) {
         if (brnchv == 2) { continue; }
@@ -433,6 +421,7 @@ void load_car_mesh(cardata& car) {
         parse_obj_into_car_mesh(filepath, car, v_counter, f_counter, brnchv);
     }
     car.body_vertices_count = v_counter;
+    printf("    [load car mesh] wheels...\n");
 
     // 3. Načtení meshe kola a zkopírování pro každé kolo v car.wheels_count
     if (car.wheels_count > 0) {
@@ -945,16 +934,24 @@ mesh load_obj(const char* obj_path,char* texture_path)
 }
 
 
+
 void load_objects(){
     printf("loading objects\n");
     objects.push_back(load_obj("assets/objects/vegetation/trees/tree.obj", "assets/objects/vegetation/trees/tree.png"));
     objects.push_back(load_obj("assets/objects/chaloupka.obj", "assets/objects/textures/chaloupka.png"));
     objects.push_back(load_obj("assets/objects/vegetation/trees/hightree.obj", "assets/objects/vegetation/trees/hightree.png"));
     objects.push_back(load_obj("assets/objects/vegetation/trees/smrk.obj", "assets/objects/vegetation/trees/smrk.png"));
-    objects.push_back(load_obj("assets/objects/klady.obj", "assets/objects/vegetation/trees/smrk.png"));
+    objects.push_back(load_obj("assets/objects/klady.obj", "assets/objects/vegetation/trees/tree.png"));
+    objects.push_back(load_obj("assets/objects/vegetation/bushes/smallbush.obj", "assets/objects/vegetation/bushes/smallbush.png"));
+    objects.push_back(load_obj("assets/objects/vegetation/bushes/kopriva.obj", "assets/objects/vegetation/bushes/kopriva.png"));
     lqobjects.push_back(load_obj("assets/objects/vegetation/trees/tree_lowpoly.obj", "assets/objects/vegetation/trees/tree_lowpoly.png"));
     lqobjects.push_back(load_obj("assets/objects/chaloupka.obj", "assets/objects/textures/chaloupka.png"));
     lqobjects.push_back(load_obj("assets/objects/vegetation/trees/hightree_lowpoly.obj", "assets/objects/vegetation/trees/hightree.png"));
     lqobjects.push_back(load_obj("assets/objects/vegetation/trees/smrk_lowpoly.obj", "assets/objects/vegetation/trees/smrk.png"));
+    lqobjects.push_back(load_obj("assets/objects/klady_lowpoly.obj", "assets/objects/vegetation/trees/tree.png"));
+    lqobjects.push_back(load_obj("assets/objects/vegetation/bushes/smallbush_lowpoly.obj", "assets/objects/vegetation/bushes/smallbush.png"));
+    lqobjects.push_back(load_obj("assets/objects/vegetation/bushes/smallbush_lowpoly.obj", "assets/objects/vegetation/bushes/kopriva.png"));
+
+
     printf("loaded objects succesfully\n");
 }

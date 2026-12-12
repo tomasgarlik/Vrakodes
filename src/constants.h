@@ -128,3 +128,13 @@
 #define MAGENTA "\033[35m"
 #define CYAN    "\033[36m"
 #define BOLD    "\033[1m"
+
+
+#define OBJ_TREE_IDX 0
+// #define OBJ__IDX
+#define OBJ_CHALOUPKA_IDX 1
+#define OBJ_HIGHTREE_IDX 2
+#define OBJ_SMRK_IDX 3
+#define OBJ_KLADY_IDX 4
+#define OBJ_SMALLBUSH_IDX 5
+#define OBJ_KOPRIVA_IDX 6

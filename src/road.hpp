@@ -1284,6 +1284,125 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
     }
     return uspech;
 }
+void gen_road_2(Vec3 start, Vec3 end, float width, float roadpart_size,
+                int samples, float max_offset_ratio,
+                float height_weight, float dist_weight) {
+    bool yap=false;
+    float total_dx = end.x - start.x;
+    float total_dz = end.z - start.z;
+    float total_dist = sqrtf(total_dx * total_dx + total_dz * total_dz);
+
+    // 1. Pojistka proti neplatným parametrům a nulové délce
+    if (roadpart_size <= 0.1f) {
+        printf("[gen_road_2] ERROR: roadpart_size (%.2f) je moc maly! Prerusuji.\n", roadpart_size);
+        return;
+    }
+    if (total_dist < 0.1f) {
+        printf("[gen_road_2] WARNING: start a end jsou na stejnem miste (dist=%.2f). Preskakuji.\n", total_dist);
+        return;
+    }
+
+    // Pojistka, aby se úseky v rekurzi vždy zkracovaly (nad 0.86 se už nezkracují)
+    if (max_offset_ratio > 0.7f) {
+        max_offset_ratio = 0.7f;
+    }
+
+    // Výpočet očekávané hloubky a počtu dělení
+    const int MAX_DEPTH = 12; // max 4096 segmentů, nemůže se zaseknout
+    int est_segments = (int)ceilf(total_dist / roadpart_size);
+    int est_depth = (total_dist > roadpart_size) ? (int)ceilf(log2f(total_dist / roadpart_size)) : 0;
+    if (yap){
+    printf("[gen_road_2] START: dist=%.1f, roadpart_size=%.1f, odhad segmentu=%d, odhad hloubky=%d (max=%d)\n",
+           total_dist, roadpart_size, est_segments, est_depth, MAX_DEPTH);
+    }
+    std::vector<Vec3> path;
+    path.push_back(start);
+
+    int subdivide_calls = 0;
+    int height_queries = 0;
+    bool hit_max_depth = false;
+
+    auto subdivide = [&](auto&& self, Vec3 a, Vec3 b, int depth) -> void {
+        float dx = b.x - a.x;
+        float dz = b.z - a.z;
+        float dist = sqrtf(dx * dx + dz * dz);
+
+        // Základní případ: úsek je dost krátký NEBO jsme narazili na limit hloubky
+        if (dist <= roadpart_size || depth >= MAX_DEPTH) {
+            if (depth >= MAX_DEPTH && dist > roadpart_size) {
+                hit_max_depth = true;
+            }
+            path.push_back(b);
+            return;
+        }
+
+        subdivide_calls++;
+
+        float mid_x = (a.x + b.x) * 0.5f;
+        float mid_z = (a.z + b.z) * 0.5f;
+        float target_h = (a.y + b.y) * 0.5f;
+
+        float perp_x = -dz / dist;
+        float perp_z =  dx / dist;
+
+        float max_offset = dist * max_offset_ratio;
+        float best_score = -1e9f;
+        Vec3 best_mid = {mid_x, target_h, mid_z};
+
+        for (int i = 0; i < samples; i++) {
+            float t = (samples > 1) ? (-1.0f + 2.0f * (float)i / (float)(samples - 1)) : 0.0f;
+            float offset = t * max_offset;
+
+            float cand_x = mid_x + perp_x * offset;
+            float cand_z = mid_z + perp_z * offset;
+            float cand_h = mapgen_get_heightmap_height(cand_z, cand_x);
+            height_queries++;
+
+            float height_err = fabsf(cand_h - target_h);
+            float dist_err = fabsf(offset);
+            float score = -(height_err * height_weight) - (dist_err * dist_weight);
+
+            if (score > best_score) {
+                best_score = score;
+                best_mid = {cand_x, cand_h, cand_z};
+            }
+        }
+
+        self(self, a, best_mid, depth + 1);
+        self(self, best_mid, b, depth + 1);
+    };
+
+    subdivide(subdivide, start, end, 0);
+
+    // Zápis do globálních polí
+    for (size_t i = 0; i < path.size(); i++) {
+        roadpoints.push_back({});
+        roadpoints[roadpoints_len].x = path[i].x;
+        roadpoints[roadpoints_len].y = path[i].z;
+        roadpoints[roadpoints_len].h = path[i].y;
+
+        if (i > 0) {
+            roadparts.push_back({});
+            roadparts[roadparts_len].p1 = roadpoints_len - 1;
+            roadparts[roadparts_len].p2 = roadpoints_len;
+            roadparts[roadparts_len].width = width;
+            roadparts_len++;
+        }
+
+        roadpoints_len++;
+    }
+
+        Vec2 msp={start.x, start.z};
+        Vec2 mep={end.x, end.z};
+        major_road_points.push_back(msp);
+        major_road_points.push_back(mep);
+    if (yap){
+
+    printf("[gen_road_2] HOTOVO: vygenerovano %zu bodu (%zu useku), deleni=%d, dotazu na vysku=%d%s\n",
+           path.size(), path.size() - 1, subdivide_calls, height_queries,
+           hit_max_depth ? " [POZOR: dosazen MAX_DEPTH!]" : "");
+    }
+}
 bool ggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size, float w1, float w2, float w3, float w4, float min_relative_angle_score, float max_height_diff, float min_ang_score, int angle_attempts, int beam_width, int lookahead) {
     printf(WHITE BG_BLUE "ggen_road: start=(%.2f, %.2f, %.2f), end=(%.2f, %.2f, %.2f), width=%.2f, roadpart_size=%.2f" RESET "\n",
            road_start.x, road_start.y, road_start.z,

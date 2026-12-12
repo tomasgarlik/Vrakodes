@@ -245,9 +245,6 @@ typedef struct {
 	int wheel_RF;
 	GLuint texture;
 	GLuint roughness;
-	GLuint specular;
-	GLuint metallic;
-	GLuint normal;
 	int deformation_system;
 	float sound_divider;
 	tetrahedron* tetrahedra;

@@ -23,6 +23,7 @@ struct RoadVertex {
 
 struct RoadTriangle {
 	RoadVertex a, b, c;
+	bool asphalt;
 };
 
 // Generate road mesh (triangles) from global roadpoints/roadparts and a bridge mask
@@ -36,6 +37,10 @@ static std::vector<RoadTriangle> generate_road_mesh(const std::vector<bool>& is_
 		float x2 = p2.y; float z2 = p2.x;
 		float h1 = p1.h; float h2 = p2.h;
 		float road_w = roadparts[i].width;
+		bool asphalt=true;
+		if (road_w<4.0f){
+			asphalt=false;
+		}
 		float blend_w = 8.0f;
 
 		float dx = x2 - x1;
@@ -67,12 +72,12 @@ static std::vector<RoadTriangle> generate_road_mesh(const std::vector<bool>& is_
 		RoadVertex p2_right_blend = { ox2 - nx * (road_w * 0.5f + blend_w), oz2 - nz * (road_w * 0.5f + blend_w), h2, 0.0f };
 
 		// push the six standard triangles
-		tris.push_back({p1_left_road, p2_left_road, p1_right_road});
-		tris.push_back({p1_right_road, p2_left_road, p2_right_road});
-		tris.push_back({p1_left_blend, p2_left_blend, p1_left_road});
-		tris.push_back({p1_left_road, p2_left_blend, p2_left_road});
-		tris.push_back({p1_right_road, p2_right_road, p1_right_blend});
-		tris.push_back({p1_right_blend, p2_right_road, p2_right_blend});
+		tris.push_back({p1_left_road, p2_left_road, p1_right_road, asphalt});
+		tris.push_back({p1_right_road, p2_left_road, p2_right_road, asphalt});
+		tris.push_back({p1_left_blend, p2_left_blend, p1_left_road, asphalt});
+		tris.push_back({p1_left_road, p2_left_blend, p2_left_road, asphalt});
+		tris.push_back({p1_right_road, p2_right_road, p1_right_blend, asphalt});
+		tris.push_back({p1_right_blend, p2_right_road, p2_right_blend, asphalt});
 
 		int next_idx = -1;
 		if (i + 1 < roadparts_len && roadparts[i + 1].p1 == roadparts[i].p2) {

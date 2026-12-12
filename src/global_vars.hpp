@@ -248,7 +248,7 @@ inline debuginfostruct debug;
 inline bool escape=false;
 inline int last_menu_type=MENU_TYPE_INTRO;
 inline float lod_factor=2.0f;
-inline int map_lod_level_size=500;
+inline int map_lod_level_size=300;
 inline int other_lod_level_size=100;
 inline int chunks_loaded=0;
 inline int max_chunks_loaded=10000;

@@ -41,7 +41,7 @@ bool get_barycentric(float x, float z, RoadVertex v1, RoadVertex v2, RoadVertex 
     }
     return false;
 }
-void rasterize_triangle(RoadVertex v1, RoadVertex v2, RoadVertex v3) {
+void rasterize_triangle(RoadVertex v1, RoadVertex v2, RoadVertex v3, bool asphalt=true) {
     int minX = std::max(0, (int)std::floor(std::min({v1.x, v2.x, v3.x})));
     int maxX = std::min(MAP_SIZE - 1, (int)std::ceil(std::max({v1.x, v2.x, v3.x})));
     int minZ = std::max(0, (int)std::floor(std::min({v1.z, v2.z, v3.z})));
@@ -61,10 +61,16 @@ void rasterize_triangle(RoadVertex v1, RoadVertex v2, RoadVertex v3) {
                     set_heightmap_height(x, z, final_h);
                     set_chunk_permanency(x, z, true);
                     set_chunk_tex_pres(x,z,1);
-                    if (w_interp > 0.75f) { 
-                        set_heightmap_texture(x, z, 1); 
+                    if (asphalt){
+                        if (w_interp > 0.75f) { 
+                            set_heightmap_texture(x, z, 1); 
+                        } else {
+                            set_heightmap_texture(x, z, 6); 
+                        }
                     } else {
-                        set_heightmap_texture(x, z, 6); 
+                        if (w_interp > 0.75f) { 
+                            set_heightmap_texture(x, z, 6); 
+                        }
                     }
                 }
             }
@@ -620,7 +626,7 @@ void gen_heightmap_roads() {
     }
     // Rasterize the generated mesh into the heightmap
     for (auto &t : road_triangles) {
-        rasterize_triangle(t.a, t.b, t.c);
+        rasterize_triangle(t.a, t.b, t.c, t.asphalt);
     }
 
     printf("Perfect continuous roads and transitions generated!\n");

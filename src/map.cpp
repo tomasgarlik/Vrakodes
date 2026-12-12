@@ -25,7 +25,8 @@
 #include "renderer.hpp"
 #endif
 
-
+std::vector<Vec2> tree_pos_cache={};
+std::vector<Vec2> bush_pos_cache={};
 void rend_tex_face(unsigned int textur,point p1,point p2,point p3,point p4)
 {
     glBindTexture(GL_TEXTURE_2D, textur);
@@ -795,7 +796,7 @@ bool check_static_objects_update(StaticObjectsPlan& plan)
 int apply_static_objects_update(StaticObjectsPlan& plan, int max_chunks_per_frame)
 {
     if (plan.empty()) return 0;
-    printf("apply %d\n", max_chunks_per_frame);
+    // printf("apply %d\n", max_chunks_per_frame);
     int processed = 0;
 
     // 1. Mazání chunků mimo dosah
@@ -873,7 +874,7 @@ void add_object_to_world(float x, float y, float z, int object_id) {
     }
 
     // 5. Máme místo v poli [500]?
-    if (target->objects.size() < 500) {
+    if (target->objects.size() < 5000) {
         int idx = target->objects.size();
 
         // Uložení ID a pozice (používáme -> protože target je pointer)
@@ -1313,38 +1314,192 @@ void create_loop_v2(float x, float y, float z, int steps, float width, float thi
         create_cube(cx, cy, cz, segmentLength, thickness, width, 0.0f, 0.0f, rz, 3);
     }
 }
+void add_tree(int x, int y){
+    float tree_h = mapgen_get_heightmap_height(y, x);
+    int type=randint(0,2);
+    collision_box box={};
+    int obj=0;
+    if (type==0){
+        // vytvoření kolizního boxu
+        box.sx = y - 0.4f;
+        box.sy = tree_h;
+        box.sz = x - 0.4f;
+        box.ex = y + 0.4f;
+        box.ey = tree_h + 2.0f;
+        box.ez = x + 0.4f;
+        obj=OBJ_TREE_IDX;
+    } else if (type==1){
+        // vytvoření kolizního boxu
+        box.sx = y - 0.4f;
+        box.sy = tree_h;
+        box.sz = x - 0.4f;
+        box.ex = y + 0.4f;
+        box.ey = tree_h + 3.0f;
+        box.ez = x + 0.4f;
+        obj=OBJ_HIGHTREE_IDX;
+    } else if (type==2){
+        // vytvoření kolizního boxu
+        box.sx = y - 0.4f;
+        box.sy = tree_h;
+        box.sz = x - 0.4f;
+        box.ex = y + 0.4f;
+        box.ey = tree_h + 5.0f;
+        box.ez = x + 0.4f;
+        obj=OBJ_SMRK_IDX;
+    }
+    add_collision_box_to_world(box);
+
+    // přidání vizuálního objektu stromu
+    add_object_to_world(y, tree_h, x, obj);
+}
+void add_klady(int x, int y){
+    printf("[add klady] making klady at %d %d\n", x,y);
+    float tree_h = mapgen_get_heightmap_height(y, x);
+    float w=1.94;
+    collision_box box={};
+        box.sx = y - 1.12;
+        box.sy = tree_h-0.15f;
+        box.sz = x - w;
+        box.ex = y + 1.12;
+        box.ey = tree_h+0.15f;
+        box.ez = x + w;
+    add_collision_box_to_world(box);
+        box.sx = y - 0.95;
+        box.sy = tree_h+0.15;
+        box.sz = x - w;
+        box.ex = y + 0.95;
+        box.ey = tree_h + 0.41f;
+        box.ez = x + w;
+    add_collision_box_to_world(box);
+        box.sx = y - 0.8;
+        box.sy = tree_h+0.41;
+        box.sz = x - w;
+        box.ex = y + 0.8;
+        box.ey = tree_h + 0.68f;
+        box.ez = x + w;
+    add_collision_box_to_world(box);
+        box.sx = y - 0.63;
+        box.sy = tree_h+0.68;
+        box.sz = x - w;
+        box.ex = y + 0.63;
+        box.ey = tree_h + 0.95f;
+        box.ez = x + w;
+    add_collision_box_to_world(box);
+
+    // přidání vizuálního objektu stromu
+    add_object_to_world(y, tree_h, x, OBJ_KLADY_IDX);
+}
+void add_bush(int x, int y){
+    int type=randint(0,1);
+    float h = mapgen_get_heightmap_height(y, x);
+    add_object_to_world(y, h, x, type+OBJ_SMALLBUSH_IDX);
+}
+
 void gen_forest(float cx, float cz, float radius, int density = 50) {
-    int num_attempts = (int)(3.14f * radius * radius * density / 100.0f); // přibližně počet stromů
+    struct TreePos {
+        float j;
+        float k;
+        bool valid;
+    };
 
-    for(int t = 0; t < num_attempts; t++) {
-        // náhodná pozice stromu uvnitř čtverce okolo kruhu
-        float j = cx - radius + (float)randint(0, (int)(2*radius));
-        float k = cz - radius + (float)randint(0, (int)(2*radius));
+    // Subfunkce pro vygenerování a ověření pozice jednoho stromu
+    auto get_tree_pos = [&]() -> TreePos {
+        float j = cx - radius + (float)randint(0, (int)(2 * radius));
+        float k = cz - radius + (float)randint(0, (int)(2 * radius));
 
-        // zkontrolovat, jestli je uvnitř kruhu
+        // Zkontrolovat, jestli je uvnitř kruhu
         float dx = j - cx;
         float dz = k - cz;
-        if (dx*dx + dz*dz > radius*radius)
-            continue; // přeskočit, není uvnitř kruhu
+        if (dx * dx + dz * dz > radius * radius) {
+            return {0.0f, 0.0f, false};
+        }
 
+        // Zkontrolovat výšku terénu
         float tree_h = mapgen_get_heightmap_height(j, k);
-        if (tree_h>300.0f){continue;} // moc vysoko, žádný strom
+        if (tree_h > 250.0f) {
+            return {0.0f, 0.0f, false};
+        }
 
-        add_tree(k,j);
-        // vytvoření kolizního boxu
-        // collision_box box;
-        // box.sx = j - 0.4f;
-        // box.sy = tree_h;
-        // box.sz = k - 0.4f;
-        // box.ex = j + 0.4f;
-        // box.ey = tree_h + 2.0f;
-        // box.ez = k + 0.4f;
-        // add_collision_box_to_world(box);
+        return {j, k, true};
+    };
 
-        // // přidání vizuálního objektu stromu
-        // add_object_to_world(j, tree_h, k, 0);
+    int num_trees = (int)(3.14f * radius * radius * density / 100.0f);
+
+    for (int t = 0; t < num_trees; t++) {
+        TreePos pos = get_tree_pos();
+        if (pos.valid) {
+            // if (get_heightmap_texture(pos.j,pos.k)!=1)
+            // add_tree(pos.k, pos.j);
+            tree_pos_cache.push_back({pos.k,pos.j});
+        }
+    }
+    for (int t = 0; t < num_trees*2; t++) {
+        TreePos pos = get_tree_pos();
+        if (pos.valid) {
+            // add_bush(pos.k, pos.j);
+            bush_pos_cache.push_back({pos.k,pos.j});
+        }
+    }
+
+
+
+
+printf("[gen forest] making klady...\n");
+    float angle = (float)randint(0, 359) * (3.14159265f / 180.0f);
+
+    float j = cx + radius * cosf(angle);
+    float k = cz + radius * sinf(angle);
+
+    float start_h = mapgen_get_heightmap_height(j, k);
+    Vec3 last_pos = {k, start_h, j};
+    int num_klady=num_trees/700;
+    if (num_klady<2){
+        num_klady=2;
+    }
+    flaot closest_d=1e9;
+    Vec3 closest_pos={0.0f, 0.0f, 0.0f};
+    for (auto& p:roadpoints){
+        float dx=last_pos.x-p.x;
+        float dz=last_pos.z-p.y;
+        if (dx*dx+dz*dz<closest_d){
+            closest_d=dx*dx+dz*dz;
+            closest_pos.x=p.x;
+            closest_pos.z=p.y;
+            closest_pos.y=p.h;
+        }
+    }
+    if (!gen_road(last_pos,closest_pos,2.0f,false, 100.0f)){
+        gen_road_2(last_pos, closest_pos, 2.0f, 10.0f, 10,0.8f, 2.0f, 0.5f);
+    }
+    for (int t = 0; t < num_klady; t++) {
+        float a = (float)randint(0, 359) * (3.14159265f / 180.0f);
+        float u = (float)randint(0, 1000) / 1000.0f;
+        float r = (radius * 0.7f) * sqrtf(u);
+
+        float pj = cx + r * cosf(a);
+        float pk = cz + r * sinf(a);
+        float h  = mapgen_get_heightmap_height(pj, pk);
+        if (h>250.0f){continue;}
+        add_klady(pk, pj);
+        Vec3 pos = {pk, h, pj};
+        gen_road_2(last_pos, pos, 2.0f, 10.0f, 5,0.2f, 2.0f, 0.5f);
+        last_pos = pos;
     }
 }
+void place_trees(){
+    for (auto& p:tree_pos_cache){
+        if (get_heightmap_texture(p.y,p.x)!=1 && get_heightmap_texture(p.y,p.x)!=6){
+            add_tree(p.x,p.y);
+        }
+    }
+
+    for (auto& p:bush_pos_cache){
+        if (get_heightmap_texture(p.y,p.x)!=1 && get_heightmap_texture(p.y,p.x)!=6){
+            add_bush(p.x,p.y);
+        }
+    }
+}
+
 void add_retarder(float x, float y, float z, float roty){
     #define RETARDER_FFAT 0.35f
     #define RETARDER_FAT 0.28f
@@ -1453,6 +1608,7 @@ void add_retarders_to_road(float chance)
         printf("Added retarder at (%.2f, %.2f, %.2f) with yaw %.2f\n", mx, my, mz, yaw * RAD2DEG);
     }
 }
+
 void gen_map_other()
 {
     printf("generating other...\n");
@@ -1477,16 +1633,16 @@ void gen_map_other()
         //     }
         // }
         // for (i=0;i<(int)((float)((MAP_SIZE)*(MAP_SIZE))/1000000.0f);i++){
-        for (int fr=0;fr<50;fr++){
+        for (int fr=0;fr<70;fr++){
             progress_bar((float)fr/20.0f, "Generating forests...");
             j=randint(0, MAP_SIZE);
             k=randint(0, MAP_SIZE); 
-            int forest_size=100; 
-            printf("made forest at %d, %d\n", j,k);
+            int forest_size=150; 
+            printf("making forest at %d, %d\n", j,k);
             for (l=0;l<2;l++){
                 j=randint(j-(int)((float)forest_size*0.6f), j+(int)((float)forest_size*0.6f));
                 k=randint(k-(int)((float)forest_size*0.6f), k+(int)((float)forest_size*0.6f));
-                gen_forest(j,k,forest_size,5);
+                gen_forest(j,k,forest_size,3);
 
             }
         }
@@ -1522,6 +1678,12 @@ void gen_map_other()
             //     add_object_to_world((float)j, tree_h, (float)k, 0);
             // }
         }
+        for (i=0;i<120;i++){
+            j=randint(50, 100);
+            k=randint(50, 100);
+            add_bush(k,j);
+        }
+        add_klady(50,100);
 
 
         // the wall at the begining of the map
@@ -2038,44 +2200,6 @@ void plan_road_network_2(float spacing, std::vector<Vec3>& starts, std::vector<V
             ends.push_back(points[dists[k].second]);
         }
     }
-}
-void add_tree(int x, int y){
-    float tree_h = mapgen_get_heightmap_height(y, x);
-    int type=randint(0,2);
-    collision_box box={};
-    int obj=0;
-    if (type==0){
-        // vytvoření kolizního boxu
-        box.sx = y - 0.4f;
-        box.sy = tree_h;
-        box.sz = x - 0.4f;
-        box.ex = y + 0.4f;
-        box.ey = tree_h + 2.0f;
-        box.ez = x + 0.4f;
-        obj=0;
-    } else if (type==1){
-        // vytvoření kolizního boxu
-        box.sx = y - 0.4f;
-        box.sy = tree_h;
-        box.sz = x - 0.4f;
-        box.ex = y + 0.4f;
-        box.ey = tree_h + 3.0f;
-        box.ez = x + 0.4f;
-        obj=2;
-    } else if (type==2){
-        // vytvoření kolizního boxu
-        box.sx = y - 0.4f;
-        box.sy = tree_h;
-        box.sz = x - 0.4f;
-        box.ex = y + 0.4f;
-        box.ey = tree_h + 5.0f;
-        box.ez = x + 0.4f;
-        obj=3;
-    }
-    add_collision_box_to_world(box);
-
-    // přidání vizuálního objektu stromu
-    add_object_to_world(y, tree_h, x, obj);
 }
 // void make_village(float x, float y, int houses){
 //     chaloupky.push_back({y, x});

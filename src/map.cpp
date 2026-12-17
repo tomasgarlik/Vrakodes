@@ -895,7 +895,8 @@ void add_object_to_world(float x, float y, float z, int object_id) {
         target->object_poses.push_back({x, y, z});
     }
 }
-constexpr float MAX_OBB_SIZE = (float)(CHUNK_SIZE/OBB_SUBCHUNK_FRACTION);
+constexpr float MAX_OBB_SIZE = (float)(CHUNK_SIZE / OBB_SUBCHUNK_FRACTION);
+constexpr float OBB_SPLIT_OVERLAP = 0.01f; // celkový překryv mezi dvěma sousedními boxy (1 cm)
 
 // Pomocná funkce pro vložení jednoho (už malého) boxu do správného subchunku
 static void insert_single_collision_box(const collision_box& box) {
@@ -943,9 +944,8 @@ void add_collision_box_to_world(collision_box box) {
 
     float sub_sx = size_x / (float)nx;
     float sub_sz = size_z / (float)nz;
-    float half_sub_x = sub_sx * 0.5f;
     float half_sub_y = size_y * 0.5f;
-    float half_sub_z = sub_sz * 0.5f;
+    float half_overlap = OBB_SPLIT_OVERLAP * 0.5f;
 
     // Předvýpočet rotace (stejné pořadí Y -> X -> Z jako v debug vykreslování)
     float s_rx = sinf(box.rx), c_rx = cosf(box.rx);
@@ -953,10 +953,17 @@ void add_collision_box_to_world(collision_box box) {
     float s_rz = sinf(box.rz), c_rz = cosf(box.rz);
 
     for (int ix = 0; ix < nx; ix++) {
-        float ox = -size_x * 0.5f + (ix + 0.5f) * sub_sx;
+        // Přidání překryvu jen na vnitřních hranách, ať nenabyde vnější rozměr boxu
+        float min_lx = -size_x * 0.5f + (float)ix * sub_sx - (ix > 0 ? half_overlap : 0.0f);
+        float max_lx = -size_x * 0.5f + (float)(ix + 1) * sub_sx + (ix < nx - 1 ? half_overlap : 0.0f);
+        float ox = (min_lx + max_lx) * 0.5f;
+        float half_sub_x = (max_lx - min_lx) * 0.5f;
 
         for (int iz = 0; iz < nz; iz++) {
-            float oz = -size_z * 0.5f + (iz + 0.5f) * sub_sz;
+            float min_lz = -size_z * 0.5f + (float)iz * sub_sz - (iz > 0 ? half_overlap : 0.0f);
+            float max_lz = -size_z * 0.5f + (float)(iz + 1) * sub_sz + (iz < nz - 1 ? half_overlap : 0.0f);
+            float oz = (min_lz + max_lz) * 0.5f;
+            float half_sub_z = (max_lz - min_lz) * 0.5f;
 
             // Otočení lokálního offsetu (ox, 0, oz) do světových souřadnic
             float x = ox;

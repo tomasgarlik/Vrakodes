@@ -160,6 +160,9 @@ void update_first_person_camera(
     float& x_pos, float& y_pos, float& z_pos
 ) {
     float dt = 1.0f / fmaxf(fps, 1.0f);
+    if (dt < 0.001f) dt = 0.001f;
+    if (dt > 0.05f)  dt = 0.05f;
+
     CarPose pose = get_car_pose(car);
 
     float cutoff_hz = 10.0f; // vyšší hodnota = ostřejší reakce
@@ -177,16 +180,153 @@ void update_first_person_camera(
     float horiz = sqrtf(smooth_fwd.x * smooth_fwd.x + smooth_fwd.z * smooth_fwd.z);
     x_rot = -atan2f(smooth_fwd.x, smooth_fwd.z) * RAD_DEG - 270.0f;
     y_rot =  atan2f(smooth_fwd.y, horiz) * RAD_DEG;
-    z_rot = atan2f(smooth_right.y, smooth_up.y) * RAD_DEG;
+    z_rot =  atan2f(smooth_right.y, smooth_up.y) * RAD_DEG;
 
-    // 3. Pozice kamery (zůstává stejná)
+    // 3. Cílová ideální pozice hlavy v autě
     float side_offset    =  car.vcab.x;
     float up_offset      =  car.vcab.y;
     float forward_offset = -car.vcab.z;
 
-    x_pos = car.pos_x + pose.right.x * side_offset + pose.up.x * up_offset + pose.fwd.x * forward_offset;
-    y_pos = car.pos_y + pose.right.y * side_offset + pose.up.y * up_offset + pose.fwd.y * forward_offset;
-    z_pos = car.pos_z + pose.right.z * side_offset + pose.up.z * up_offset + pose.fwd.z * forward_offset;
+    Vec3 target_pos = {
+        car.pos_x + pose.right.x * side_offset + pose.up.x * up_offset + pose.fwd.x * forward_offset,
+        car.pos_y + pose.right.y * side_offset + pose.up.y * up_offset + pose.fwd.y * forward_offset,
+        car.pos_z + pose.right.z * side_offset + pose.up.z * up_offset + pose.fwd.z * forward_offset
+    };
+
+    // 4. Stav kamery (setrvačnost buzená vyfiltrovaným zrychlením)
+    static Vec3 prev_target     = { 0.0f, 0.0f, 0.0f };
+    static Vec3 smooth_vel      = { 0.0f, 0.0f, 0.0f };
+    static Vec3 prev_smooth_vel = { 0.0f, 0.0f, 0.0f };
+    static Vec3 smooth_accel    = { 0.0f, 0.0f, 0.0f };
+    static Vec3 cam_offset      = { 0.0f, 0.0f, 0.0f };
+    static Vec3 cam_offset_vel  = { 0.0f, 0.0f, 0.0f };
+    static const cardata* prev_car = nullptr;
+    static bool cam_initialized = false;
+    static bool vel_initialized = false;
+
+    // --- Ladicí parametry (tvrdší a klidnější) ---
+    const float limit            = 0.2f;   // Maximální posun od hlavy (20 cm)
+    const float base_k           = 85.0f;  // Tvrdší pružina (bylo 40.0f)
+    const float damping_ratio    = 1.0f;   // 1.0 = kritické tlumení (bez dokmitávání)
+    const float barrier_strength = 0.18f;  // Síla exponenciálního tuhnutí před 0.2f
+    const float vel_cutoff       = 10.0f;  // Filtrace rychlosti (nižší = míň chvění)
+    const float accel_cutoff     = 12.0f;  // Filtrace zrychlení (hladí rázy i nesoulad FPS)
+    const float max_accel        = 250.0f; // Strop proti špičkám (~25 G)
+    const float max_sub_dt       = 0.001f; // Krok integrace (1 ms)
+
+    float dx_jump = target_pos.x - prev_target.x;
+    float dy_jump = target_pos.y - prev_target.y;
+    float dz_jump = target_pos.z - prev_target.z;
+    float jump_sq = dx_jump * dx_jump + dy_jump * dy_jump + dz_jump * dz_jump;
+
+    if (!cam_initialized || prev_car != &car || jump_sq > 100.0f) {
+        prev_target = target_pos;
+        smooth_vel.x = smooth_vel.y = smooth_vel.z = 0.0f;
+        prev_smooth_vel.x = prev_smooth_vel.y = prev_smooth_vel.z = 0.0f;
+        smooth_accel.x = smooth_accel.y = smooth_accel.z = 0.0f;
+        cam_offset.x = cam_offset.y = cam_offset.z = 0.0f;
+        cam_offset_vel.x = cam_offset_vel.y = cam_offset_vel.z = 0.0f;
+        prev_car = &car;
+        cam_initialized = true;
+        vel_initialized = false;
+    } else {
+        Vec3 raw_vel = {
+            dx_jump / dt,
+            dy_jump / dt,
+            dz_jump / dt
+        };
+
+        if (!vel_initialized) {
+            // První platný frame po spawnu/resetu bez cuknutí
+            smooth_vel = raw_vel;
+            prev_smooth_vel = raw_vel;
+            smooth_accel.x = smooth_accel.y = smooth_accel.z = 0.0f;
+            vel_initialized = true;
+        } else {
+            // Dvojitá dolní propust (vel -> accel) odstraní rychlé klepání
+            float alpha_v = 1.0f - expf(-vel_cutoff * dt);
+            smooth_vel.x += (raw_vel.x - smooth_vel.x) * alpha_v;
+            smooth_vel.y += (raw_vel.y - smooth_vel.y) * alpha_v;
+            smooth_vel.z += (raw_vel.z - smooth_vel.z) * alpha_v;
+
+            Vec3 raw_accel = {
+                (smooth_vel.x - prev_smooth_vel.x) / dt,
+                (smooth_vel.y - prev_smooth_vel.y) / dt,
+                (smooth_vel.z - prev_smooth_vel.z) / dt
+            };
+            prev_smooth_vel = smooth_vel;
+
+            float a_len_sq = raw_accel.x * raw_accel.x + raw_accel.y * raw_accel.y + raw_accel.z * raw_accel.z;
+            if (a_len_sq > max_accel * max_accel) {
+                float inv_len = max_accel / sqrtf(a_len_sq);
+                raw_accel.x *= inv_len;
+                raw_accel.y *= inv_len;
+                raw_accel.z *= inv_len;
+            }
+
+            float alpha_a = 1.0f - expf(-accel_cutoff * dt);
+            smooth_accel.x += (raw_accel.x - smooth_accel.x) * alpha_a;
+            smooth_accel.y += (raw_accel.y - smooth_accel.y) * alpha_a;
+            smooth_accel.z += (raw_accel.z - smooth_accel.z) * alpha_a;
+        }
+
+        prev_target = target_pos;
+
+        // Integrace pružiny s asymptotickou bariérou v lokální odchylce od hlavy
+        int steps = (int)ceilf(dt / max_sub_dt);
+        if (steps < 1) steps = 1;
+        float sub_dt = dt / (float)steps;
+
+        const float max_safe = limit * 0.995f;
+        const float max_safe_sq = max_safe * max_safe;
+
+        for (int i = 0; i < steps; i++) {
+            float dist_sq = cam_offset.x * cam_offset.x + cam_offset.y * cam_offset.y + cam_offset.z * cam_offset.z;
+            float dist = sqrtf(dist_sq);
+
+            // Strop u = 0.95 pro k_barrier zabrání odskakování přímo u stěny
+            float u = dist / limit;
+            if (u > 0.95f) u = 0.95f;
+            float margin = 1.0f - u;
+
+            float k_barrier = base_k * barrier_strength * (u * u) / (margin * margin);
+            float k_eff = base_k + k_barrier;
+            float c_eff = 2.0f * damping_ratio * sqrtf(k_eff);
+
+            float denom = 1.0f + c_eff * sub_dt + k_eff * sub_dt * sub_dt;
+            cam_offset_vel.x = (cam_offset_vel.x - sub_dt * (smooth_accel.x + k_eff * cam_offset.x)) / denom;
+            cam_offset_vel.y = (cam_offset_vel.y - sub_dt * (smooth_accel.y + k_eff * cam_offset.y)) / denom;
+            cam_offset_vel.z = (cam_offset_vel.z - sub_dt * (smooth_accel.z + k_eff * cam_offset.z)) / denom;
+
+            cam_offset.x += cam_offset_vel.x * sub_dt;
+            cam_offset.y += cam_offset_vel.y * sub_dt;
+            cam_offset.z += cam_offset_vel.z * sub_dt;
+
+            // Poslední pojistka (při běžné jízdě ani nárazu se nespustí)
+            float new_dist_sq = cam_offset.x * cam_offset.x + cam_offset.y * cam_offset.y + cam_offset.z * cam_offset.z;
+            if (new_dist_sq > max_safe_sq) {
+                float new_dist = sqrtf(new_dist_sq);
+                float nx = cam_offset.x / new_dist;
+                float ny = cam_offset.y / new_dist;
+                float nz = cam_offset.z / new_dist;
+
+                cam_offset.x = nx * max_safe;
+                cam_offset.y = ny * max_safe;
+                cam_offset.z = nz * max_safe;
+
+                float v_out = cam_offset_vel.x * nx + cam_offset_vel.y * ny + cam_offset_vel.z * nz;
+                if (v_out > 0.0f) {
+                    cam_offset_vel.x -= v_out * nx;
+                    cam_offset_vel.y -= v_out * ny;
+                    cam_offset_vel.z -= v_out * nz;
+                }
+            }
+        }
+    }
+
+    x_pos = target_pos.x + cam_offset.x;
+    y_pos = target_pos.y + cam_offset.y;
+    z_pos = target_pos.z + cam_offset.z;
 
     float min_h = get_heightmap_height(x_pos, z_pos) + 0.2f;
     if (y_pos < min_h) y_pos = min_h;

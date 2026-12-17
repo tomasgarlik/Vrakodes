@@ -1,0 +1,6 @@
+# Blender 3.6.23
+# www.blender.org
+mtllib vehicle_2points_door.mtl
+o vehicle_body.002
+v -0.577202 0.324743 -0.311493
+v 0.543138 0.324743 -0.311494

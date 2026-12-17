@@ -315,7 +315,6 @@ inline void save_settings(void) {
     fprintf(file, "tex_pres=%d\n", tex_pres);
     fprintf(file, "STARTPAUSELENGTH=%d\n", STARTPAUSELENGTH);
     fprintf(file, "TREE_QUALITY_DISTANCE=%d\n", TREE_QUALITY_DISTANCE);
-    fprintf(file, "MAP_SIZE=%d\n", MAP_SIZE);
     fprintf(file, "HUD_WIDTH=%d\n", HUD_WIDTH);
     fprintf(file, "HUD_HEIGHT=%d\n", HUD_HEIGHT);
     fprintf(file, "WIDTH=%d\n", WIDTH);
@@ -361,7 +360,6 @@ inline void load_settings(std::string filename="settings.cfg") {
             else if (strcmp(key, "tex_pres") == 0) tex_pres = atoi(value);
             else if (strcmp(key, "STARTPAUSELENGTH") == 0) STARTPAUSELENGTH = atoi(value);
             else if (strcmp(key, "TREE_QUALITY_DISTANCE") == 0) TREE_QUALITY_DISTANCE = atoi(value);
-            else if (strcmp(key, "MAP_SIZE") == 0) MAP_SIZE = atoi(value);
             else if (strcmp(key, "HUD_WIDTH") == 0) HUD_WIDTH = atoi(value);
             else if (strcmp(key, "HUD_HEIGHT") == 0) HUD_HEIGHT = atoi(value);
             else if (strcmp(key, "WIDTH") == 0) WIDTH = atoi(value);

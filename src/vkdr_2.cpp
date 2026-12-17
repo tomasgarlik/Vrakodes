@@ -109,7 +109,7 @@ static GLuint fboShadow=0, texShadow=0;
 static Mat4 cachedLightSpaceMatrix;
 
 // --- HDR POST PROCESS GLOBALS ---
-static GLuint fboHDR=0, texHDR=0, rboHDRDepth=0;
+static GLuint fboHDR=0, texHDR=0, texHDRDepth=0;
 float exposure = 1.0f;
 
 // =============================================================================
@@ -219,7 +219,7 @@ static std::string f_shader_3d_1_car_built;   // cars: skybox reflections
 // prog3D0    — level-0 shader (albedo only), used for both if shader_level==0
 // =============================================================================
 static GLuint prog3DMap=0, prog3DCar=0, prog3D0=0;
-static GLuint progHUD=0, progSkybox=0, progDepth=0, progPostProcess=0, progMap_tech=0, progCar_tech=0;
+static GLuint progHUD=0, progSkybox=0, progDepth=0, progPostProcess=0, progEffectPostProcess=0, progMap_tech=0, progCar_tech=0;
 #ifdef BLENDER_BUILD
 static bool blender_external_camera = false;
 static Mat4 blender_view_matrix = m_identity();
@@ -485,11 +485,29 @@ void debug_init() {
 }
 static GLint uM_mapTech = -1, uV_mapTech = -1, uP_mapTech = -1, uTime_mapTech = -1;
 static GLint uM_carTech = -1, uV_carTech = -1, uP_carTech = -1, uTime_carTech = -1;
+GLuint fboAccum = 0, texAccum = 0;
+
+void init_accum_fbo(int width, int height) {
+    if (!fboAccum) glGenFramebuffers(1, &fboAccum);
+    if (!texAccum) glGenTextures(1, &texAccum);
+
+    glBindTexture(GL_TEXTURE_2D, texAccum);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, fboAccum);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, texAccum, 0);
+
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+}
 void VKDR2_setup(int width,int height){
     printf("[VKDR2] shadow:%s pcfR:%d sigma:%.1f softTaps:%s\n",
         SHADOW_ENABLED?"ON":"OFF", SHADOW_PCF_RADIUS,
         (double)SHADOW_GAUSSIAN_SIGMA, SHADOW_SOFT_TAPS?"ON":"OFF");
-
+        init_accum_fbo(width,height);
     ShadowSnippets snip=buildShadowSnippets(
         SHADOW_PCF_RADIUS,SHADOW_GAUSSIAN_SIGMA,
         SHADOW_ENABLED!=0,SHADOW_SOFT_TAPS!=0);
@@ -514,6 +532,7 @@ void VKDR2_setup(int width,int height){
     progSkybox      = createProg(v_shader_skybox, f_shader_skybox);
     progDepth       = createProg(v_shader_depth,  f_shader_depth);
     progPostProcess = createProg(v_shader_quad,   post_process_shader);
+    progEffectPostProcess = createProg(v_shader_quad,   effect_post_process_shader);
 
     progMap_tech = createProg(v_shader_map_tech, f_shader_map_tech);
     progCar_tech = createProg(v_shader_car_tech, f_shader_car_tech);
@@ -601,12 +620,20 @@ void VKDR2_setup(int width,int height){
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA16F,width,height,0,GL_RGBA,GL_FLOAT,NULL);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-    glGenRenderbuffers(1,&rboHDRDepth);
-    glBindRenderbuffer(GL_RENDERBUFFER,rboHDRDepth);
-    glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH_COMPONENT24,width,height);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+
+    glGenTextures(1,&texHDRDepth);
+    glBindTexture(GL_TEXTURE_2D,texHDRDepth);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_DEPTH_COMPONENT24,width,height,0,GL_DEPTH_COMPONENT,GL_FLOAT,NULL);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+
     glBindFramebuffer(GL_FRAMEBUFFER,fboHDR);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,texHDR,0);
-    glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_RENDERBUFFER,rboHDRDepth);
+    glFramebufferTexture2D(GL_FRAMEBUFFER,GL_DEPTH_ATTACHMENT,GL_TEXTURE_2D,texHDRDepth,0);
     if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)
         printf("[HDR] FBO incomplete!\n");
     else printf("[HDR] FBO OK\n");
@@ -896,20 +923,22 @@ void VKDR2_render_fancy(){
     // ----------------------------------------------------------
     // MAP pass — progMap_tech
     // ----------------------------------------------------------
-    for (auto& p:chunks_with_static_buffers){
-        if (!chunks[p.first][p.second]->shall_render){continue;}
-        if(!chunks[p.first][p.second]->staticBuffers.empty()){
-            glUseProgram(progMap_tech);
-            glUniformMatrix4fv(uV_mapTech, 1, GL_FALSE, view.m);
-            glUniformMatrix4fv(uP_mapTech, 1, GL_FALSE, proj.m);
+    check_for_chunks_visible(proj.m, view.m);
 
-            Mat4 model = m_identity();
-            glUniformMatrix4fv(uM_mapTech, 1, GL_FALSE, model.m);
+    glUseProgram(progMap_tech);
+    glUniformMatrix4fv(uV_mapTech, 1, GL_FALSE, view.m);
+    glUniformMatrix4fv(uP_mapTech, 1, GL_FALSE, proj.m);
 
-            for(auto &b:chunks[p.first][p.second]->staticBuffers){
-                glBindVertexArray(b.vao);
-                glDrawArrays(GL_TRIANGLES, 0, b.indexCount);
-            }
+    Mat4 model = m_identity();
+    glUniformMatrix4fv(uM_mapTech, 1, GL_FALSE, model.m);
+
+    for (auto& p : chunks_with_static_buffers) {
+        chunk* c = chunks[p.first][p.second];
+        if (!c->shall_render || c->staticBuffers.empty()) continue;
+
+        for (auto& b : c->staticBuffers) {
+            glBindVertexArray(b.vao);
+            glDrawArrays(GL_TRIANGLES, 0, b.indexCount);
         }
     }
 
@@ -952,6 +981,229 @@ void VKDR2_render_fancy(){
         glEnable(GL_DEPTH_TEST);
     }
 
+}
+// Správné pořadí pro řádkový vektor v GLSL (mapped * colorMatrix): nejdřív 'first', pak 'second'
+static void mulColorMatrix(const float first[9], const float second[9], float out[9]) {
+    float tmp[9];
+    for (int r = 0; r < 3; r++) {
+        for (int c = 0; c < 3; c++) {
+            tmp[r * 3 + c] =
+                second[r * 3 + 0] * first[0 * 3 + c] +
+                second[r * 3 + 1] * first[1 * 3 + c] +
+                second[r * 3 + 2] * first[2 * 3 + c];
+        }
+    }
+    memcpy(out, tmp, sizeof(tmp));
+}
+
+// Váhy 0.299 / 0.587 / 0.114 jsou nyní správně po řádcích (pro vstupy R, G, B)
+static void applySatAndTint(float target[9], float sat, float rGain, float gGain, float bGain) {
+    float inv = 1.0f - sat;
+    float m[9] = {
+        (inv * 0.299f + sat) * rGain, (inv * 0.587f)       * rGain, (inv * 0.114f)       * rGain,
+        (inv * 0.299f)       * gGain, (inv * 0.587f + sat) * gGain, (inv * 0.114f)       * gGain,
+        (inv * 0.299f)       * bGain, (inv * 0.587f)       * bGain, (inv * 0.114f + sat) * bGain
+    };
+    mulColorMatrix(target, m, target);
+}
+
+// Aplikuje matici barvosleposti se silou t (0.0 .. 1.0)
+static void applyDefectMatrix(float target[9], const float defect[9], float strength) {
+    float t = std::max(0.0f, std::min(strength, 1.0f));
+    const float identity[9] = { 1,0,0, 0,1,0, 0,0,1 };
+    float blended[9];
+    for (int i = 0; i < 9; i++) {
+        blended[i] = identity[i] * (1.0f - t) + defect[i] * t;
+    }
+    mulColorMatrix(target, blended, target);
+}
+
+inline void updatePostProcessEffects(PostProcessEffects& fx) {
+    auto clamp01 = [](float v) { return std::max(0.0f, std::min(v, 1.0f)); };
+
+    // Přepočet reálných jednotek (‰, µg, mg) na normalizovanou sílu 0.0 .. 1.0 pro shader
+    float alcRaw = std::max(0.0f, std::min(fx.drunk_intensity / std::max((float)MAX_PROMILE, 0.1f), 1.5f));
+    float alc    = clamp01(alcRaw);
+    float lsd    = clamp01(fx.lsd_amount          / std::max(fx.max_lsd, 1.0f));          // 0 .. 250 µg  -> 0 .. 1
+    float thc    = clamp01(fx.thc_amount          / std::max(fx.max_thc, 0.1f));          // 0 .. 50 mg   -> 0 .. 1
+    float stim   = clamp01(fx.stimulant_amount    / std::max(fx.max_stimulant, 0.1f));    // 0 .. 150 mg  -> 0 .. 1
+    float sed    = clamp01(fx.sedative_amount     / std::max(fx.max_sedative, 0.1f));     // 0 .. 200 mg  -> 0 .. 1
+    float diss   = clamp01(fx.dissociative_amount / std::max(fx.max_dissociative, 0.1f)); // 0 .. 200 mg  -> 0 .. 1
+    float del    = clamp01(fx.deliriant_amount    / std::max(fx.max_deliriant, 0.1f));    // 0 .. 100 mg  -> 0 .. 1
+
+    // Výchozí čistý stav
+    float mat[9] = { 1,0,0, 0,1,0, 0,0,1 };
+    fx.wave_amp        = lsd;
+    fx.sway_amp        = std::min(alcRaw + thc * 0.30f + diss * 0.25f, 1.5f);
+    fx.double_vision   = alcRaw;
+    fx.jitter_amp      = clamp01(stim * 0.85f + del * 0.65f);
+    fx.lens_warp       = thc * 0.55f - diss * 0.50f;
+    fx.tunnel_vignette = clamp01(stim * 0.90f);
+    fx.eyelid_close    = clamp01(sed);
+    fx.grain_amp       = clamp01(del);
+    fx.exposure_mult   = 1.0f + stim * 0.35f - sed * 0.28f - del * 0.32f;
+    fx.trail_intensity = clamp01(std::max({ alc, thc * 0.45f, sed * 0.55f, diss * 0.75f }));
+
+    // Kombinace trvalých očních vad s dočasným rozostřením z látek
+    fx.eff_myopia      = std::min(fx.myopia + thc * 0.25f + diss * 0.35f, 2.0f);
+    fx.eff_hyperopia   = std::min(fx.hyperopia + sed * 0.45f + del * 0.55f, 2.0f);
+    fx.eff_astigmatism = std::min(fx.astigmatism + del * 0.20f, 1.5f);
+
+    // --- BAREVNÉ TRANSFORMACE LÁTEK ---
+    if (lsd > 0.001f) {
+        applySatAndTint(mat, 1.0f + 1.4f * lsd, 1.0f, 1.0f, 1.0f);
+    }
+    if (thc > 0.001f) {
+        applySatAndTint(mat, 1.0f + 0.25f * thc, 1.0f + 0.08f * thc, 1.0f + 0.01f * thc, 1.0f - 0.12f * thc);
+    }
+    if (stim > 0.001f) {
+        applySatAndTint(mat, 1.0f + 0.20f * stim, 1.0f - 0.06f * stim, 1.0f, 1.0f + 0.12f * stim);
+    }
+    if (sed > 0.001f) {
+        applySatAndTint(mat, 1.0f - 0.55f * sed, 1.0f - 0.04f * sed, 1.0f - 0.02f * sed, 1.0f - 0.08f * sed);
+    }
+    if (diss > 0.001f) {
+        applySatAndTint(mat, 1.0f - 0.45f * diss, 1.0f - 0.14f * diss, 1.0f - 0.02f * diss, 1.0f + 0.10f * diss);
+    }
+    if (del > 0.001f) {
+        applySatAndTint(mat, 1.0f - 0.65f * del, 1.0f - 0.10f * del, 1.0f - 0.05f * del, 1.0f - 0.18f * del);
+    }
+
+    // --- BARVOSLEPOSTI ---
+    if (fx.protanopia > 0.001f) {
+        const float protan[9] = { 0.567f,0.433f,0.000f, 0.558f,0.442f,0.000f, 0.000f,0.242f,0.758f };
+        applyDefectMatrix(mat, protan, fx.protanopia);
+    }
+    if (fx.deuteranopia > 0.001f) {
+        const float deuteran[9] = { 0.625f,0.375f,0.000f, 0.700f,0.300f,0.000f, 0.000f,0.300f,0.700f };
+        applyDefectMatrix(mat, deuteran, fx.deuteranopia);
+    }
+    if (fx.tritanopia > 0.001f) {
+        const float tritan[9] = { 0.950f,0.050f,0.000f, 0.000f,0.433f,0.567f, 0.000f,0.475f,0.525f };
+        applyDefectMatrix(mat, tritan, fx.tritanopia);
+    }
+    if (fx.achromatopsia > 0.001f) {
+        const float achromat[9] = { 0.299f,0.587f,0.114f, 0.299f,0.587f,0.114f, 0.299f,0.587f,0.114f };
+        applyDefectMatrix(mat, achromat, fx.achromatopsia);
+    }
+
+    memcpy(fx.color_matrix, mat, sizeof(mat));
+}
+inline void renderPostProcess(
+    GLuint progPostProcess,
+    GLuint progEffectPostProcess,
+    GLuint texHDR,
+    GLuint texDepth,
+    GLuint fboAccum,
+    GLuint quadVAO,
+    int width,
+    int height,
+    float& exposure,
+    float exposure_multiplyer,
+    float nearPlane,
+    float farPlane,
+    float fps,
+    PostProcessEffects& fx
+) {
+    updatePostProcessEffects(post_process_fx);
+    exposure *= exposure_multiplyer;
+    static bool was_drunk = false;
+    Uint32 now_ticks = SDL_GetTicks();
+
+    bool is_drunk = (fx.drunk_intensity > 0.01f);
+
+    glDisable(GL_DEPTH_TEST);
+    glBindVertexArray(quadVAO);
+
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, texHDR);
+
+    if (!fx.show_fx) {
+        // 1. Rychlá cesta: hráč je střízlivý a nemá žádné oční/barevné efekty
+        was_drunk = false;
+
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        glClear(GL_COLOR_BUFFER_BIT);
+
+        glUseProgram(progPostProcess);
+        glUniform1i(glGetUniformLocation(progPostProcess, "hdrBuffer"), 0);
+        glUniform1f(glGetUniformLocation(progPostProcess, "exposure"), exposure);
+
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    } else {
+        // 2. Cesta s efekty (všechny drogy, oční vady a barvosleposti)
+        glActiveTexture(GL_TEXTURE1);
+        glBindTexture(GL_TEXTURE_2D, texDepth);
+
+        glUseProgram(progEffectPostProcess);
+        glUniform1i(glGetUniformLocation(progEffectPostProcess, "hdrBuffer"), 0);
+        glUniform1i(glGetUniformLocation(progEffectPostProcess, "depthBuffer"), 1);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "exposure"), exposure * fx.exposure_mult);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "time"), (float)now_ticks / 1000.0f);
+
+        // Oční vady (efektivní hodnoty včetně rozostření z látek)
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "nearPlane"), nearPlane);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "farPlane"), farPlane);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "myopia"), fx.eff_myopia);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "hyperopia"), fx.eff_hyperopia);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "astigmatism"), fx.eff_astigmatism);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "astigmatismAngle"),
+                    fx.astigmatism_deg * (3.14159265f / 180.0f));
+
+        // Barvy a efekty omamných látek
+        glUniformMatrix3fv(glGetUniformLocation(progEffectPostProcess, "colorMatrix"), 1, GL_FALSE, fx.color_matrix);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "waveAmp"), fx.wave_amp);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "swayAmp"), fx.sway_amp);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "doubleVision"), fx.double_vision);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "jitterAmp"), fx.jitter_amp);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "lensWarp"), fx.lens_warp);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "tunnelVignette"), fx.tunnel_vignette);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "eyelidClose"), fx.eyelid_close);
+        glUniform1f(glGetUniformLocation(progEffectPostProcess, "grainAmp"), fx.grain_amp);
+
+        if (fx.trail_intensity <= 0.01f) {
+            // Bez motion bluru -> vykreslíme rovnou na obrazovku
+            was_drunk = false;
+
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glClear(GL_COLOR_BUFFER_BIT);
+
+            glUniform1f(glGetUniformLocation(progEffectPostProcess, "frameAlpha"), 1.0f);
+
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        } else {
+            // S motion blurem (alkohol, THC, sedativa, ketamin) -> akumulujeme do fboAccum
+            glBindFramebuffer(GL_FRAMEBUFFER, fboAccum);
+
+            if (!was_drunk) {
+                glClear(GL_COLOR_BUFFER_BIT);
+                was_drunk = true;
+            }
+
+            float max_trail = 12.0f;
+            float trail_len = 1.0f + (max_trail - 1.0f) * fx.trail_intensity;
+            float base_keep = 1.0f - (1.0f / trail_len);
+
+            float keep_old    = powf(base_keep, 60.0f / fmaxf(fps, 10.0f));
+            float frame_alpha = 1.0f - keep_old;
+
+            glEnable(GL_BLEND);
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+
+            glUniform1f(glGetUniformLocation(progEffectPostProcess, "frameAlpha"), frame_alpha);
+
+            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+            glDisable(GL_BLEND);
+
+            // Zkopírujeme výsledek z fboAccum na obrazovku
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, fboAccum);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+            glBlitFramebuffer(0, 0, width, height, 0, 0, width, height, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        }
+    }
+
+    glEnable(GL_DEPTH_TEST);
 }
 void VKDR2_render(){
     rl("vkdr2 render");
@@ -1218,25 +1470,33 @@ glUseProgram(progSkybox);
     // PASS 3: Post process (tonemap HDR -> screen)
     // =========================================================
     rl("post process");
-    exposure*=exposure_multiplyer;
-#ifdef BLENDER_BUILD
-    glBindFramebuffer(GL_FRAMEBUFFER, blender_target_fbo);
-    glViewport(0, 0, blender_target_width, blender_target_height);
-#else
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-#endif
-    glClear(GL_COLOR_BUFFER_BIT);
-    glDisable(GL_DEPTH_TEST);
-    glUseProgram(progPostProcess);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, texHDR);
-    glUniform1i(glGetUniformLocation(progPostProcess,"hdrBuffer"),0);
-    glUniform1f(glGetUniformLocation(progPostProcess,"exposure"), exposure);
-    glBindVertexArray(quadVAO);
-    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
-    glEnable(GL_DEPTH_TEST);
-
-
+   
+   
+   
+   
+   rl("post process");
+    renderPostProcess(
+        progPostProcess,
+        progEffectPostProcess,
+        texHDR,
+        texHDRDepth,
+        fboAccum,
+        quadVAO,
+        WIDTH,
+        HEIGHT,
+        exposure,
+        exposure_multiplyer,
+        NEAR,
+        FAR_DISTANCE,
+        fps,
+        post_process_fx // sem dej název své proměnné typu PostProcessEffects
+    );
+   
+   
+   
+   
+   
+   
     // HUD
     if(hud_surf){
         VKDR2_UpdateHUDTexture(hud_surf);

@@ -15,6 +15,10 @@
 #include "types.hpp"
 #include "global_vars.hpp"
 #endif
+
+// Odkomentuj pro zapnutí detekce, vyhlazování nájezdů a stavby mostů:
+// #define ENABLE_BRIDGES
+
 // RoadVertex is defined in road_mesh.hpp (mesh generation)
 bool get_barycentric(float x, float z, RoadVertex v1, RoadVertex v2, RoadVertex v3, float &out_h, float &out_w) {
     float det = (v2.z - v3.z) * (v1.x - v3.x) + (v3.x - v2.x) * (v1.z - v3.z);
@@ -78,6 +82,7 @@ void rasterize_triangle(RoadVertex v1, RoadVertex v2, RoadVertex v3, bool asphal
     }
 }
 void make_bridge(Vec3 start, Vec3 end, float width) {
+    printf("making bridge...\n");
     float dx = end.x - start.x;
     float dy = end.y - start.y;
     float dz = end.z - start.z;
@@ -193,6 +198,7 @@ void make_bridge(Vec3 start, Vec3 end, float width) {
             }
         }
     }
+    printf("done\n");
 }
 // Vyčistí (sníží) terén pod CELOU délkou a šířkou mostu, aby skalní/terénní
 // "zuby" nemohly prorůstat skrz palubu. Na obou koncích mostu se výška
@@ -272,86 +278,118 @@ void flatten_terrain_under_bridge(Vec3 p1, Vec3 p2, float bridge_width,
         }
     }
 }
-void gen_heightmap_roads() {
-    printf("\ngenerating heightmap roads (SMOOTH APPROACH FIX)... %d\n", roadparts_len);
-    float last_updated_progress = 0.0f;
+inline void lgg(std::string text){
+    // printf("%s", text.c_str());
+    // SDL_Delay(50);
+}
+inline void lggg(std::string text){
+    // printf("%s", text.c_str());
+}
+struct RoadProgressUI {
+    float last_progress = -1.0f;
 
-    // --- PAS 1: DETEKCE MOSTŮ A VYHLAZENÍ NÁJEZDŮ (PRE-PROCESS) ---
-    std::vector<bool> is_bridge(roadparts_len, false);
-    std::vector<int> point_degree(roadpoints_len, 0);
-    for (int i = 0; i < roadparts_len; i++) {
-        point_degree[roadparts[i].p1]++;
-        point_degree[roadparts[i].p2]++;
+    void update(float progress, const char* status, bool force = false) {
+        if (progress < 0.0f) progress = 0.0f;
+        if (progress > 1.0f) progress = 1.0f;
+
+        if (!force && (progress - last_progress) < 0.08f) return;
+        last_progress = progress;
+
+        display_background();
+        render_progress_bar(progress, status);
+        run_essencials();
     }
+};
+
+
+#ifdef ENABLE_BRIDGES
+
+// 1. Detekce mostních úseků (0 - 100 %)
+static std::vector<bool> detect_bridges(const std::vector<int>& point_degree, RoadProgressUI& ui) {
+    std::vector<bool> is_bridge(roadparts_len, false);
+    if (roadparts_len <= 0) return is_bridge;
+
+    // Jedno pole se sentinel hodnotou místo dvou vektorů (menší paměť, lepší cache lokalita)
+    constexpr float UNSET_DIFF = -1e30f;
+    std::vector<float> diff_cache(roadparts_len, UNSET_DIFF);
+
+    auto get_seg_diff = [&](int idx) -> float {
+        float cached = diff_cache[idx];
+        if (cached == UNSET_DIFF) {
+            const roadpoint& p1 = roadpoints[roadparts[idx].p1];
+            const roadpoint& p2 = roadpoints[roadparts[idx].p2];
+            float mid_x = (p1.y + p2.y) * 0.5f;
+            float mid_z = (p1.x + p2.x) * 0.5f;
+            float mid_h_road = (p1.h + p2.h) * 0.5f;
+            cached = mid_h_road - get_heightmap_height((int)mid_x, (int)mid_z);
+            diff_cache[idx] = cached;
+        }
+        return cached;
+    };
+
+    const float inv_parts = 1.0f / (float)roadparts_len;
+    constexpr float SAMPLE_DIST = 4.0f;
+    constexpr float INV_SAMPLE_SPAN = 1.0f / (SAMPLE_DIST * 2.0f);
 
     bool pre_building_bridge = false;
 
     for (int i = 0; i < roadparts_len; i++) {
-        roadpoint& p1 = roadpoints[roadparts[i].p1];
-        roadpoint& p2 = roadpoints[roadparts[i].p2];
-        
-        float dx = p2.y - p1.y;
-        float dz = p2.x - p1.x;
-        float len = sqrtf(dx * dx + dz * dz);
-        if (len < 0.1f) continue;
-
-        float mid_x = (p1.y + p2.y) * 0.5f;
-        float mid_z = (p1.x + p2.x) * 0.5f;
-        float mid_h_road = (p1.h + p2.h) * 0.5f;
-        float mid_h_terrain = get_heightmap_height((int)mid_x, (int)mid_z);
-
-        float ux = dx / len; 
-        float uz = dz / len;
-        float nx = -uz; 
-        float nz = ux;
-
-        float sample_dist = 4.0f; 
-        float side_l_x = mid_x + nx * sample_dist;
-        float side_l_z = mid_z + nz * sample_dist;
-        float side_r_x = mid_x - nx * sample_dist;
-        float side_r_z = mid_z - nz * sample_dist;
-
-        float h_terrain_left  = get_heightmap_height((int)side_l_x, (int)side_l_z);
-        float h_terrain_right = get_heightmap_height((int)side_r_x, (int)side_r_z);
-
-        float cross_height_diff = fabs(h_terrain_left - h_terrain_right);
-        float cross_slope = cross_height_diff / (sample_dist * 2.0f);
-
-        // ZMĚNA: Snížení limitů, aby most začínal dříve ("most dál")
-        float required_bridge_height = 6.0f; // Původně 10.0f
-        if (cross_slope >= 1.0f) required_bridge_height = 12.0f; // Původně 20.0f
-
-        bool endpoint_is_junction = (point_degree[roadparts[i].p1] > 2 || point_degree[roadparts[i].p2] > 2);
-        bool segment_is_high = (mid_h_road - mid_h_terrain > required_bridge_height);
-        if (endpoint_is_junction) {
-            segment_is_high = false;
-            pre_building_bridge = false;
+        if ((i & 127) == 0) {
+            ui.update((float)i * inv_parts, "Detecting bridges");
         }
 
-        // Hystereze a look-ahead logic
+        const int idx1 = roadparts[i].p1;
+        const int idx2 = roadparts[i].p2;
+        const roadpoint& p1 = roadpoints[idx1];
+        const roadpoint& p2 = roadpoints[idx2];
+
+        float dx = p2.y - p1.y;
+        float dz = p2.x - p1.x;
+        float len_sq = dx * dx + dz * dz;
+        if (len_sq < 0.01f) continue;
+
+        bool endpoint_is_junction = (point_degree[idx1] > 2 || point_degree[idx2] > 2);
+        bool segment_is_high = false;
+
+        if (endpoint_is_junction) {
+            pre_building_bridge = false;
+        } else {
+            float diff = get_seg_diff(i);
+
+            if (diff > 12.0f) {
+                segment_is_high = true;
+            } else if (diff > 6.0f) {
+                float inv_len = 1.0f / sqrtf(len_sq);
+                float mid_x = (p1.y + p2.y) * 0.5f;
+                float mid_z = (p1.x + p2.x) * 0.5f;
+                float nx = -dz * inv_len * SAMPLE_DIST;
+                float nz =  dx * inv_len * SAMPLE_DIST;
+
+                float h_left  = get_heightmap_height((int)(mid_x + nx), (int)(mid_z + nz));
+                float h_right = get_heightmap_height((int)(mid_x - nx), (int)(mid_z - nz));
+
+                float cross_slope = fabsf(h_left - h_right) * INV_SAMPLE_SPAN;
+                float required_bridge_height = (cross_slope >= 1.0f) ? 12.0f : 6.0f;
+                segment_is_high = (diff > required_bridge_height);
+            }
+        }
+
+        int limit = std::min(roadparts_len, i + 3);
         if (pre_building_bridge) {
             bool terrain_reached = true;
-            for (int k = i; k < std::min(roadparts_len, i + 3); k++) {
-                roadpoint& np1 = roadpoints[roadparts[k].p1];
-                roadpoint& np2 = roadpoints[roadparts[k].p2];
-                if ((np1.h + np2.h)*0.5f - get_heightmap_height((int)(np1.y+np2.y)*0.5f, (int)(np1.x+np2.x)*0.5f) > 5.0f) { // Sníženo na 5.0f
+            for (int k = i; k < limit; k++) {
+                if (get_seg_diff(k) > 5.0f) {
                     terrain_reached = false;
                     break;
                 }
             }
             if (!terrain_reached) segment_is_high = true;
-        } else {
-            if (segment_is_high) {
-                int high_count = 0;
-                for (int k = i; k < std::min(roadparts_len, i + 3); k++) {
-                    roadpoint& np1 = roadpoints[roadparts[k].p1];
-                    roadpoint& np2 = roadpoints[roadparts[k].p2];
-                    if ((np1.h + np2.h)*0.5f - get_heightmap_height((int)(np1.y+np2.y)*0.5f, (int)(np1.x+np2.x)*0.5f) > 3.0f) { // Sníženo na 3.0f
-                        high_count++;
-                    }
-                }
-                if (high_count < 2) segment_is_high = false;
+        } else if (segment_is_high) {
+            int high_count = 0;
+            for (int k = i; k < limit; k++) {
+                if (get_seg_diff(k) > 3.0f) high_count++;
             }
+            if (high_count < 2) segment_is_high = false;
         }
 
         if (segment_is_high) {
@@ -362,120 +400,183 @@ void gen_heightmap_roads() {
         }
     }
 
-    // Lambda funkce pro matematické vyhlazení výškového profilu nájezdů silnice
-    auto smooth_approach_heights = [&](int start_i, int end_i, bool reached_end) {
-        roadpoint& b_start = roadpoints[roadparts[start_i].p1];
-        roadpoint& b_end   = reached_end ? roadpoints[roadparts[end_i].p2] : roadpoints[roadparts[end_i].p1];
+    ui.update(1.0f, "Detecting bridges", true);
+    return is_bridge;
+}
 
-        float bdx = b_end.y - b_start.y;
-        float bdz = b_end.x - b_start.x;
-        float bridge_len = sqrtf(bdx * bdx + bdz * bdz);
-        if (bridge_len < 0.1f) return;
+// 2. Vyhlazení nájezdů pro jeden most
+static void smooth_single_bridge_approach(int start_i, int end_i, bool reached_end, const std::vector<bool>& is_bridge) {
+    const roadpoint& b_start = roadpoints[roadparts[start_i].p1];
+    const roadpoint& b_end   = reached_end ? roadpoints[roadparts[end_i].p2] : roadpoints[roadparts[end_i].p1];
 
-        float bridge_slope = (b_end.h - b_start.h) / bridge_len; 
+    float bdx = b_end.y - b_start.y;
+    float bdz = b_end.x - b_start.x;
+    float bridge_len = sqrtf(bdx * bdx + bdz * bdz);
+    if (bridge_len < 0.1f) return;
 
-        // ZMĚNA: Přidána zóna absolutní roviny (FLAT) a prodlouženo celkové vyhlazení (SMOOTH)
-        const float FLAT_DIST = 15.0f;   // 15 metrů dokonale rovného pokračování mostu před vjezdem
-        const float SMOOTH_DIST = 60.0f; // Následných 45 metrů pozvolného náběhu do terénu (celkem 60m)
+    float bridge_slope = (b_end.h - b_start.h) / bridge_len;
 
-        // 1. Vyhlazení PŘED mostem (směrem dozadu do vnitrozemí)
-        float dist_back = 0.0f;
-        for (int idx = start_i - 1; idx >= 0; idx--) {
-            if (is_bridge[idx]) break; 
+    constexpr float FLAT_DIST = 15.0f;
+    constexpr float SMOOTH_DIST = 60.0f;
+    constexpr float INV_BLEND_SPAN = 1.0f / (SMOOTH_DIST - FLAT_DIST);
 
-            roadpoint& cp1 = roadpoints[roadparts[idx].p1];
-            roadpoint& cp2 = roadpoints[roadparts[idx].p2];
-            float seg_len = sqrtf((cp2.y-cp1.y)*(cp2.y-cp1.y) + (cp2.x-cp1.x)*(cp2.x-cp1.x));
-
-            float d_cp2 = dist_back;
-            float d_cp1 = dist_back + seg_len;
-
-            // Úprava pro koncový bod segmentu (cp2)
-            if (d_cp2 < FLAT_DIST) {
-                cp2.h = b_start.h - d_cp2 * bridge_slope; // Přesná linie mostu (žádný zlom)
-            } else if (d_cp2 < SMOOTH_DIST) {
-                float t = (d_cp2 - FLAT_DIST) / (SMOOTH_DIST - FLAT_DIST);
-                float blend = t * t * (3.0f - 2.0f * t); 
-                float target_h = b_start.h - d_cp2 * bridge_slope;
-                cp2.h = target_h * (1.0f - blend) + cp2.h * blend;
-            }
-
-            // Úprava pro počáteční bod segmentu (cp1)
-            if (d_cp1 < FLAT_DIST) {
-                cp1.h = b_start.h - d_cp1 * bridge_slope;
-            } else if (d_cp1 < SMOOTH_DIST) {
-                float t = (d_cp1 - FLAT_DIST) / (SMOOTH_DIST - FLAT_DIST);
-                float blend = t * t * (3.0f - 2.0f * t);
-                float target_h = b_start.h - d_cp1 * bridge_slope;
-                cp1.h = target_h * (1.0f - blend) + cp1.h * blend;
-            }
-            
-            dist_back += seg_len;
-            if (dist_back >= SMOOTH_DIST) break;
-        }
-
-        // 2. Vyhlazení ZA mostem (směrem dopředu do vnitrozemí)
-        float dist_fwd = 0.0f;
-        int start_fwd_idx = reached_end ? end_i + 1 : end_i;
-        for (int idx = start_fwd_idx; idx < roadparts_len; idx++) {
-            if (is_bridge[idx]) break; 
-
-            roadpoint& cp1 = roadpoints[roadparts[idx].p1];
-            roadpoint& cp2 = roadpoints[roadparts[idx].p2];
-            float seg_len = sqrtf((cp2.y-cp1.y)*(cp2.y-cp1.y) + (cp2.x-cp1.x)*(cp2.x-cp1.x));
-
-            float d_cp1 = dist_fwd;
-            float d_cp2 = dist_fwd + seg_len;
-
-            // Úprava pro počáteční bod segmentu za mostem (cp1)
-            if (d_cp1 < FLAT_DIST) {
-                cp1.h = b_end.h + d_cp1 * bridge_slope;
-            } else if (d_cp1 < SMOOTH_DIST) {
-                float t = (d_cp1 - FLAT_DIST) / (SMOOTH_DIST - FLAT_DIST);
-                float blend = t * t * (3.0f - 2.0f * t);
-                float target_h = b_end.h + d_cp1 * bridge_slope;
-                cp1.h = target_h * (1.0f - blend) + cp1.h * blend;
-            }
-
-            // Úprava pro koncový bod segmentu za mostem (cp2)
-            if (d_cp2 < FLAT_DIST) {
-                cp2.h = b_end.h + d_cp2 * bridge_slope;
-            } else if (d_cp2 < SMOOTH_DIST) {
-                float t = (d_cp2 - FLAT_DIST) / (SMOOTH_DIST - FLAT_DIST);
-                float blend = t * t * (3.0f - 2.0f * t);
-                float target_h = b_end.h + d_cp2 * bridge_slope;
-                cp2.h = target_h * (1.0f - blend) + cp2.h * blend;
-            }
-            
-            dist_fwd += seg_len;
-            if (dist_fwd >= SMOOTH_DIST) break;
+    auto apply_blend = [&](float& h, float dist, float anchor_h, float sign) {
+        if (dist < FLAT_DIST) {
+            h = anchor_h + sign * dist * bridge_slope;
+        } else if (dist < SMOOTH_DIST) {
+            float t = (dist - FLAT_DIST) * INV_BLEND_SPAN;
+            float blend = t * t * (3.0f - 2.0f * t);
+            float target_h = anchor_h + sign * dist * bridge_slope;
+            h = target_h * (1.0f - blend) + h * blend;
         }
     };
 
-    // Aplikujeme vyhlazení na všechny nalezené úseky mostů
+    // Před mostem
+    float dist_back = 0.0f;
+    for (int idx = start_i - 1; idx >= 0; idx--) {
+        if (is_bridge[idx]) break;
+        roadpoint& cp1 = roadpoints[roadparts[idx].p1];
+        roadpoint& cp2 = roadpoints[roadparts[idx].p2];
+        float dx = cp2.y - cp1.y;
+        float dz = cp2.x - cp1.x;
+        float seg_len = sqrtf(dx * dx + dz * dz);
+
+        apply_blend(cp2.h, dist_back, b_start.h, -1.0f);
+        apply_blend(cp1.h, dist_back + seg_len, b_start.h, -1.0f);
+
+        dist_back += seg_len;
+        if (dist_back >= SMOOTH_DIST) break;
+    }
+
+    // Za mostem
+    float dist_fwd = 0.0f;
+    int start_fwd_idx = reached_end ? end_i + 1 : end_i;
+    for (int idx = start_fwd_idx; idx < roadparts_len; idx++) {
+        if (is_bridge[idx]) break;
+        roadpoint& cp1 = roadpoints[roadparts[idx].p1];
+        roadpoint& cp2 = roadpoints[roadparts[idx].p2];
+        float dx = cp2.y - cp1.y;
+        float dz = cp2.x - cp1.x;
+        float seg_len = sqrtf(dx * dx + dz * dz);
+
+        apply_blend(cp1.h, dist_fwd, b_end.h, 1.0f);
+        apply_blend(cp2.h, dist_fwd + seg_len, b_end.h, 1.0f);
+
+        dist_fwd += seg_len;
+        if (dist_fwd >= SMOOTH_DIST) break;
+    }
+}
+
+static void smooth_all_bridge_approaches(const std::vector<bool>& is_bridge, RoadProgressUI& ui) {
+    ui.update(0.0f, "Smoothing bridge approaches", true);
+    if (roadparts_len <= 0) return;
+
+    const float inv_parts = 1.0f / (float)roadparts_len;
     bool in_b = false;
     int b_start_idx = -1;
+
     for (int i = 0; i < roadparts_len; i++) {
+        if ((i & 255) == 0) {
+            ui.update((float)i * inv_parts, "Smoothing bridge approaches");
+        }
+
         if (is_bridge[i]) {
-            if (!in_b) { in_b = true; b_start_idx = i; }
-        } else {
-            if (in_b) {
-                smooth_approach_heights(b_start_idx, i, false);
-                in_b = false;
+            if (!in_b) {
+                in_b = true;
+                b_start_idx = i;
             }
+        } else if (in_b) {
+            smooth_single_bridge_approach(b_start_idx, i, false, is_bridge);
+            in_b = false;
         }
     }
+
     if (in_b) {
-        smooth_approach_heights(b_start_idx, roadparts_len - 1, true);
+        smooth_single_bridge_approach(b_start_idx, roadparts_len - 1, true, is_bridge);
     }
 
+    ui.update(1.0f, "Smoothing bridge approaches", true);
+}
 
-    // --- PAS 2: FINÁLNÍ RASTRIZACE (HLAVNÍ SMYČKA) ---
+// 4. Stavba jednoho souvislého mostu
+static void build_bridge_span(int start_i, int end_i) {
+    const roadpoint& b_start = roadpoints[roadparts[start_i].p1];
+    const roadpoint& b_end   = roadpoints[roadparts[end_i].p2];
+    float width = roadparts[end_i].width;
+
+    Vec3 b_start_pt = { (float)b_start.y, b_start.h, (float)b_start.x };
+    Vec3 b_end_pt   = { (float)b_end.y, b_end.h, (float)b_end.x };
+
+    float bdx = b_end_pt.x - b_start_pt.x;
+    float bdz = b_end_pt.z - b_start_pt.z;
+    float len_sq = bdx * bdx + bdz * bdz;
+
+    if (len_sq > 0.0001f) {
+        constexpr float BRIDGE_OVERLAP = 1.0f;
+        float scale = BRIDGE_OVERLAP / sqrtf(len_sq);
+        float ext_x = bdx * scale;
+        float ext_z = bdz * scale;
+        b_start_pt.x -= ext_x; b_start_pt.z -= ext_z;
+        b_end_pt.x   += ext_x; b_end_pt.z   += ext_z;
+    }
+
+    flatten_terrain_under_bridge(b_start_pt, b_end_pt, width);
+    make_bridge(b_start_pt, b_end_pt, width);
+}
+
+// 5. Stavba všech mostů podél silnice (0 - 100 %)
+static void build_bridges(const std::vector<bool>& is_bridge, RoadProgressUI& ui) {
+    ui.update(0.0f, "Building bridges", true);
+    if (roadparts_len <= 0) return;
+
+    const float inv_parts = 1.0f / (float)roadparts_len;
+    bool building_bridge = false;
+    int bridge_start_idx = -1;
+    int bridge_end_idx = -1;
+
+    for (int i = 0; i < roadparts_len; i++) {
+        if ((i & 63) == 0) {
+            ui.update((float)i * inv_parts, "Building bridges");
+        }
+
+        const roadpoint& p1 = roadpoints[roadparts[i].p1];
+        const roadpoint& p2 = roadpoints[roadparts[i].p2];
+        float dx = p2.y - p1.y;
+        float dz = p2.x - p1.x;
+        if (dx * dx + dz * dz < 0.01f) continue;
+
+        if (is_bridge[i]) {
+            if (!building_bridge) {
+                building_bridge = true;
+                bridge_start_idx = i;
+            }
+            bridge_end_idx = i;
+        } else if (building_bridge) {
+            build_bridge_span(bridge_start_idx, bridge_end_idx);
+            building_bridge = false;
+        }
+    }
+
+    if (building_bridge) {
+        build_bridge_span(bridge_start_idx, bridge_end_idx);
+    }
+
+    ui.update(1.0f, "Building bridges", true);
+}
+
+#endif // ENABLE_BRIDGES
+
+// 3. Debug data pro vykreslení silnic (0 - 100 %)
+static void populate_road_debug_data(const std::vector<RoadTriangle>& road_triangles, RoadProgressUI& ui) {
+    ui.update(0.0f, "Building road debug data", true);
+
     road_debug_triangles.clear();
     road_debug_segments.clear();
 
-    // build road mesh from processed roadpoints
-    std::vector<RoadTriangle> road_triangles = generate_road_mesh(is_bridge);
+    // Předalokace paměti zabrání opakovanému kopírování vektorů při push_back
+    road_debug_triangles.reserve(road_triangles.size());
+    road_debug_segments.reserve(roadparts_len);
+
     for (const auto& t : road_triangles) {
         road_debug_triangles.push_back({
             {t.a.x, t.a.h, t.a.z},
@@ -484,150 +585,71 @@ void gen_heightmap_roads() {
         });
     }
 
+    ui.update(0.5f, "Building road debug data");
+
     for (int i = 0; i < roadparts_len; i++) {
-        roadpoint& p1 = roadpoints[roadparts[i].p1];
-        roadpoint& p2 = roadpoints[roadparts[i].p2];
+        const roadpoint& p1 = roadpoints[roadparts[i].p1];
+        const roadpoint& p2 = roadpoints[roadparts[i].p2];
         road_debug_segments.push_back({
             {(float)p1.y, p1.h, (float)p1.x},
             {(float)p2.y, p2.h, (float)p2.x}
         });
     }
 
-    bool building_bridge = false;
-    int bridge_start_idx = -1;
-    int bridge_end_idx = -1;
+    ui.update(1.0f, "Building road debug data", true);
+}
 
+// 6. Rasterizace trojúhelníků silnice do heightmapy (0 - 100 %)
+static void rasterize_road_triangles(const std::vector<RoadTriangle>& road_triangles, RoadProgressUI& ui) {
+    ui.update(0.0f, "Rasterizing road geometry", true);
+
+    const size_t tri_count = road_triangles.size();
+    if (tri_count > 0) {
+        const float inv_tris = 1.0f / (float)tri_count;
+        for (size_t i = 0; i < tri_count; i++) {
+            // Aktualizace UI jen každých 256 trojúhelníků (obrovské zrychlení proti volání v každém kroku)
+            if ((i & 255) == 0) {
+                ui.update((float)i * inv_tris, "Rasterizing road geometry");
+            }
+            const auto& t = road_triangles[i];
+            rasterize_triangle(t.a, t.b, t.c, t.asphalt);
+        }
+    }
+
+    ui.update(1.0f, "Rasterizing road geometry", true);
+}
+
+// HLAVNÍ FUNKCE
+void gen_heightmap_roads() {
+    printf("\ngenerating heightmap roads... %d\n", roadparts_len);
+    if (roadparts_len <= 0) return;
+
+    RoadProgressUI ui;
+    std::vector<bool> is_bridge(roadparts_len, false);
+
+#ifdef ENABLE_BRIDGES
+    ui.update(0.0f, "Detecting bridges", true);
+    std::vector<int> point_degree(roadpoints_len, 0);
     for (int i = 0; i < roadparts_len; i++) {
-        float progress = (float)i / (float)(roadparts_len - 1);
-        if (progress - last_updated_progress >= 0.1f || i == 0) {
-            display_background();
-            render_progress_bar(progress, "Rasterizing road geometry");
-            run_essencials();
-            last_updated_progress = progress;
-        }
-
-        roadpoint& p1 = roadpoints[roadparts[i].p1];
-        roadpoint& p2 = roadpoints[roadparts[i].p2];
-        
-        float x1 = p1.y; float z1 = p1.x; 
-        float x2 = p2.y; float z2 = p2.x;
-        float h1 = p1.h; float h2 = p2.h;
-        float road_w = roadparts[i].width;
-        float blend_w = 3.0f; 
-        
-        float dx = x2 - x1;
-        float dz = z2 - z1;
-        float len = sqrtf(dx * dx + dz * dz);
-        if (len < 0.1f) continue;
-
-        float ux = dx / len; 
-        float uz = dz / len;
-        float nx = -uz; 
-        float nz = ux;
-
-        bool segment_is_high = is_bridge[i];
-
-        if (segment_is_high) {
-            if (!building_bridge) {
-                building_bridge = true;
-                bridge_start_idx = i;
-                bridge_end_idx = i;
-            } else {
-                bridge_end_idx = i;
-            }
-            continue; 
-        } else {
-            if (building_bridge) {
-                int start_i = bridge_start_idx;
-                int end_i = bridge_end_idx;
-
-                roadpoint& b_start = roadpoints[roadparts[start_i].p1];
-                roadpoint& b_end   = roadpoints[roadparts[end_i].p2];
-
-                Vec3 b_start_pt = { (float)b_start.y, b_start.h, (float)b_start.x };
-                Vec3 b_end_pt   = { (float)b_end.y, b_end.h, (float)b_end.x };
-
-                float bdx = b_end_pt.x - b_start_pt.x;
-                float bdz = b_end_pt.z - b_start_pt.z;
-                float bridge_len = sqrtf(bdx * bdx + bdz * bdz);
-                if (bridge_len > 0.01f) {
-                    float bridge_overlap = 1.0f;
-                    float ext_x = bdx / bridge_len * bridge_overlap;
-                    float ext_z = bdz / bridge_len * bridge_overlap;
-                    b_start_pt.x -= ext_x; b_start_pt.z -= ext_z;
-                    b_end_pt.x   += ext_x; b_end_pt.z   += ext_z;
-                }
-
-                flatten_terrain_under_bridge(b_start_pt, b_end_pt, road_w);
-                make_bridge(b_start_pt, b_end_pt, road_w);
-                
-                building_bridge = false;
-                bridge_start_idx = -1;
-                bridge_end_idx = -1;
-            }
-        }
-        
-        // --- STANDARDNÍ RASTRIZACE SILNICE NA ZEMI ---
-        float length_overlap = 0.5f;
-
-        float ox1 = x1 - ux * length_overlap; float oz1 = z1 - uz * length_overlap;
-        float ox2 = x2 + ux * length_overlap; float oz2 = z2 + uz * length_overlap;
-        
-        // mesh triangles for this segment are generated in road_triangles
-
-        int next_idx = -1;
-        if (i + 1 < roadparts_len && roadparts[i + 1].p1 == roadparts[i].p2) {
-            next_idx = i + 1;
-        } else {
-            for (int k = 0; k < roadparts_len; k++) {
-                if (roadparts[k].p1 == roadparts[i].p2) { next_idx = k; break; }
-            }
-        }
-
-        if (next_idx != -1) {
-            roadpoint& p3 = roadpoints[roadparts[next_idx].p2];
-            float x3 = p3.y; float z3 = p3.x;
-            float dx2 = x3 - x2; float dz2 = z3 - z2;
-            float len2 = sqrtf(dx2 * dx2 + dz2 * dz2);
-            
-            if (len2 > 0.1f) {
-                float ux2 = dx2 / len2; float uz2 = dz2 / len2;
-                float nx2 = -uz2; float nz2 = ux2;
-
-                // cross-turn triangles included in road_triangles
-            }
-        }
+        point_degree[roadparts[i].p1]++;
+        point_degree[roadparts[i].p2]++;
     }
 
-    if (building_bridge) {
-        int start_i = bridge_start_idx;
-        int end_i = bridge_end_idx;
-        roadpoint& b_start = roadpoints[roadparts[start_i].p1];
-        roadpoint& b_end   = roadpoints[roadparts[end_i].p2];
+    is_bridge = detect_bridges(point_degree, ui);
+    smooth_all_bridge_approaches(is_bridge, ui);
+#endif
 
-        Vec3 b_start_pt = { (float)b_start.y, b_start.h, (float)b_start.x };
-        Vec3 b_end_pt   = { (float)b_end.y, b_end.h, (float)b_end.x };
+    ui.update(0.0f, "Generating road mesh", true);
+    std::vector<RoadTriangle> road_triangles = generate_road_mesh(is_bridge);
+    ui.update(1.0f, "Generating road mesh", true);
 
-        float bdx = b_end_pt.x - b_start_pt.x;
-        float bdz = b_end_pt.z - b_start_pt.z;
-        float bridge_len = sqrtf(bdx * bdx + bdz * bdz);
-        if (bridge_len > 0.01f) {
-            float bridge_overlap = 1.0f; 
-            float ext_x = bdx / bridge_len * bridge_overlap;
-            float ext_z = bdz / bridge_len * bridge_overlap;
-            b_start_pt.x -= ext_x; b_start_pt.z -= ext_z;
-            b_end_pt.x   += ext_x; b_end_pt.z   += ext_z;
-        }
+    populate_road_debug_data(road_triangles, ui);
 
-        flatten_terrain_under_bridge(b_start_pt, b_end_pt, roadparts[end_i].width);
-        make_bridge(b_start_pt, b_end_pt, roadparts[end_i].width);
-        
-        building_bridge = false;
-    }
-    // Rasterize the generated mesh into the heightmap
-    for (auto &t : road_triangles) {
-        rasterize_triangle(t.a, t.b, t.c, t.asphalt);
-    }
+#ifdef ENABLE_BRIDGES
+    build_bridges(is_bridge, ui);
+#endif
+
+    rasterize_road_triangles(road_triangles, ui);
 
     printf("Perfect continuous roads and transitions generated!\n");
 }

@@ -74,7 +74,7 @@ int points_count=0;
 int joints_count=0;
 int faces_count=0;
 int balls_count=0;
-std::vector<vehicle_object_record> vehicle_objects;
+std::vector<vehicle_object> vehicle_objects;
 SDL_Texture* viewport_texture = NULL;
 point render_points[MAX_PARTS];
 int selected_index=-1;

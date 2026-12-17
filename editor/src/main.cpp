@@ -170,7 +170,7 @@ uint64_t get_document_fingerprint()
     hash_document_value(hash, vehicle_objects.size());
     for (size_t i = 0; i < vehicle_objects.size(); ++i) {
         hash_document_string(hash, vehicle_objects[i].type);
-        hash_document_string(hash, vehicle_objects[i].properties_json);
+        hash_document_string(hash, vehicle_objects[i].properties.dump());
     }
     return hash;
 }
@@ -268,11 +268,13 @@ void openfunc()
             p.exists = true;
             p.selected = false;
             p.hidden = false;
+            int collide = 0;
 
             sscanf(line,
                 " {\"x\":%f,\"y\":%f,\"z\":%f,\"mass\":%f,\"attribute\":%d,\"group\":%d,\"friction\":%f,\"collide\":%d}",
-                &p.x, &p.y, &p.z, &p.mass, &p.attribute, &p.group, &p.friction, &p.collide
+                &p.x, &p.y, &p.z, &p.mass, &p.attribute, &p.group, &p.friction, &collide
             );
+            p.collide = collide != 0;
 
             points[points_count++] = p;
         }
@@ -308,6 +310,8 @@ void openfunc()
             // Tohle je face (má p1, p2, p3)
             face fce;
             fce.exists = true;
+            fce.selected = false;
+            fce.hidden = false;
 
             sscanf(line,
                 " {\"p1\":%d,\"p2\":%d,\"p3\":%d,\"exists\":true}",
@@ -1004,6 +1008,34 @@ void renderFace(point p1, point p2, point p3, int r, int g, int b) {
         }
     }
 }
+
+static bool point_in_triangle(float px, float py, point a, point b, point c) {
+    float abx = b.x - a.x;
+    float aby = b.y - a.y;
+    float acx = c.x - a.x;
+    float acy = c.y - a.y;
+    float apx = px - a.x;
+    float apy = py - a.y;
+
+    float denom = abx * acy - acx * aby;
+    if (fabs(denom) < 0.0001f) return false;
+
+    float u = (apx * acy - acx * apy) / denom;
+    float v = (abx * apy - apx * aby) / denom;
+    return u >= 0.0f && v >= 0.0f && u + v <= 1.0f;
+}
+
+static bool face_in_box(point a, point b, point c) {
+    float left = std::min(boxselect_startx, mousex) - viewport_xpos;
+    float right = std::max(boxselect_startx, mousex) - viewport_xpos;
+    float top = std::min(boxselect_starty, mousey) - viewport_ypos;
+    float bottom = std::max(boxselect_starty, mousey) - viewport_ypos;
+
+    float cx = (a.x + b.x + c.x) / 3.0f;
+    float cy = (a.y + b.y + c.y) / 3.0f;
+    return cx >= left && cx <= right && cy >= top && cy <= bottom;
+}
+
 void init_viewport_texture(SDL_Renderer* renderer) {
     viewport_texture = SDL_CreateTexture(
         renderer,
@@ -1098,6 +1130,7 @@ void render(SDL_Renderer* renderer){
             render_points[i].exists=points[i].exists;
             points[i].hidden=false;
             joints[i].hidden=false;
+            faces[i].hidden=false;
         }
     } else {
         for (i=0;i<MAX_PARTS;i++){
@@ -1279,12 +1312,10 @@ void render(SDL_Renderer* renderer){
                 if (joints[i].attribute==ATTRIBUTE_ICJ && !show_icj.checked){
                     continue;
                 }
-                if (joints[i].attribute==ATTRIBUTE_ICJ && show_icj.checked){
-                    jr=200;
-                    jg=200;
-                    jb=200;
-                    j=1;
-                } else if (joints[i].group==0 && show_g1.checked){
+                if (joints[i].attribute!=ATTRIBUTE_ICJ && !show_nonicj.checked){
+                    continue;
+                }
+                if (joints[i].group==0 && show_g1.checked){
                     jr=0;
                     jg=150;
                     jb=255;
@@ -1334,6 +1365,11 @@ void render(SDL_Renderer* renderer){
                     jg=0;
                     jb=100;
                     j=1;
+                }
+                if (j==1 && joints[i].attribute==ATTRIBUTE_ICJ && show_icj.checked){
+                    jr=200;
+                    jg=200;
+                    jb=200;
                 }
                 if (j==1){
                     if (i==0){
@@ -1406,8 +1442,41 @@ void render(SDL_Renderer* renderer){
         }
     }
     for (i=0;i<MAX_PARTS;i++){
-        if (faces[i].exists && show_faces.checked){
-            renderFace(render_points[faces[i].p1], render_points[faces[i].p2], render_points[faces[i].p3], 20,100,20);
+        if (faces[i].exists && show_faces.checked && !faces[i].hidden){
+            point fp1 = render_points[faces[i].p1];
+            point fp2 = render_points[faces[i].p2];
+            point fp3 = render_points[faces[i].p3];
+            float local_mousex = mousex - viewport_xpos;
+            float local_mousey = mousey - viewport_ypos;
+            bool face_hovered =
+                local_mousex >= 0 && local_mousex < viewport_x &&
+                local_mousey >= 0 && local_mousey < viewport_y &&
+                point_in_triangle(local_mousex, local_mousey, fp1, fp2, fp3);
+
+            if (face_hovered) {
+                clickedOnSomething=true;
+                if (clicked) faces[i].selected=!faces[i].selected;
+            }
+            if (boxselect && face_in_box(fp1, fp2, fp3)) {
+                faces[i].selected=true;
+                clickedOnSomething=true;
+            }
+
+            if (face_hovered) {
+                renderFace(fp1, fp2, fp3, 150,255,150);
+            } else if (faces[i].selected) {
+                renderFace(fp1, fp2, fp3, 255,255,255);
+                number_of_selected++;
+                something_selected=true;
+            } else {
+                renderFace(fp1, fp2, fp3, 20,100,20);
+            }
+        } else if (faces[i].exists && faces[i].hidden){
+            number_of_hidden++;
+        }
+        if (faces[i].selected && typedChar.c_str()[0] == 'h'){
+            faces[i].hidden=true;
+            faces[i].selected=false;
         }
     }
     if (typedChar.c_str()[0]=='j' && p1ind!=-1 && p2ind!=-1){
@@ -1926,6 +1995,7 @@ float aktualni_vaha = 0.0f;
         updateCheckBox(renderer, &snap);
         updateCheckBox(renderer, &xray);
         updateCheckBox(renderer, &show_icj);
+        updateCheckBox(renderer, &show_nonicj);
         if (hide_all.checked){
             hide_all.checked=false;
             show_points.checked=false;
@@ -1942,6 +2012,7 @@ float aktualni_vaha = 0.0f;
             show_g9.checked=false;
             show_g10.checked=false;
             show_icj.checked=false;
+            show_nonicj.checked=false;
         }
         if (!clickedOnSomething && clicked && mousex>viewport_xpos && mousey>viewport_ypos && mousex<viewport_x+viewport_xpos && mousey<viewport_y+viewport_ypos && !boxselecting){
             gonna_delelect=true;
@@ -1993,6 +2064,15 @@ float aktualni_vaha = 0.0f;
                     for (int j = i; j < MAX_PARTS - 1; j++) {
                         joints[j] = joints[j + 1];
                     }
+                    joints[MAX_PARTS - 1].exists=false;
+                    if (joints_count > i) joints_count--;
+                }
+                if (faces[i].selected){
+                    for (int j = i; j < MAX_PARTS - 1; j++) {
+                        faces[j] = faces[j + 1];
+                    }
+                    faces[MAX_PARTS - 1].exists=false;
+                    if (faces_count > i) faces_count--;
                 }
                 if (!points[i].exists || !points[i].selected) { continue; }
 

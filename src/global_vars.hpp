@@ -237,14 +237,7 @@ inline bool pause_zaloha=false;
 inline std::vector<debug_obj> debug_data;
 inline std::vector<RoadDebugTriangle> road_debug_triangles;
 inline std::vector<RoadDebugSegment> road_debug_segments;
-struct debuginfostruct {
-    bool hide_group[MAX_GROUPS]={};
-    int mode=0;
-    float joint_rendered_thickness=0.01;
-    // std::vector<std:
-};
 inline debuginfostruct debug;
-
 inline bool escape=false;
 inline int last_menu_type=MENU_TYPE_INTRO;
 inline float lod_factor=2.0f;
@@ -281,7 +274,7 @@ inline int default_hud_render_interval=200;
 inline int tex_pres=5;
 inline int STARTPAUSELENGTH=1;
 inline int TREE_QUALITY_DISTANCE=20;
-inline int MAP_SIZE=20000;
+inline int MAP_SIZE=19968;
 inline int HUD_WIDTH=800;
 inline int HUD_HEIGHT=600;
 inline int WIDTH=1280;
@@ -327,3 +320,9 @@ inline int frames_used=0;
 inline int frames_lost=0;
 inline std::future<StaticObjectsPlan> check_future;
 inline bool check_in_progress = false;
+inline std::vector<Vec2> tree_pos_cache={};
+inline std::vector<Vec2> bush_pos_cache={};
+inline float minimap_heightmap[MINIMAP_SIZE][MINIMAP_SIZE];
+inline float minimap_min=10000000.0f;
+inline float minimap_max=0.0f;
+inline PostProcessEffects post_process_fx={};

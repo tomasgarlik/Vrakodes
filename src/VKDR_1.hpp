@@ -712,88 +712,88 @@ inline void VKDR1_render()
         // Nastavíme barvu pro všechny boxy najednou (výkonnější než uvnitř cyklu)
         glColor3f(0.0f, 1.0f, 0.0f);
 
-        // 2. Procházíme chunky v okolí kamery (např. v rozsahu 2 chunků)
-        int range = 2; 
-        for (int cz = center_cz - range; cz <= center_cz + range; cz++) {
-            for (int cx = center_cx - range; cx <= center_cx + range; cx++) {
+        // // 2. Procházíme chunky v okolí kamery (např. v rozsahu 2 chunků)
+        // int range = 2; 
+        // for (int cz = center_cz - range; cz <= center_cz + range; cz++) {
+        //     for (int cx = center_cx - range; cx <= center_cx + range; cx++) {
                 
-                if (cx < 0 || cz < 0 || cx >= CHUNKS_SIZE || cz >= CHUNKS_SIZE) continue;
-                chunk* target = chunks[cz][cx];
-                if (target == NULL) continue;
-                for (int i = 0; i < target->collision_boxes_count; i++) {
-                    collision_box& b = target->collision_boxes[i];
+        //         if (cx < 0 || cz < 0 || cx >= CHUNKS_SIZE || cz >= CHUNKS_SIZE) continue;
+        //         chunk* target = chunks[cz][cx];
+        //         if (target == NULL) continue;
+        //         for (int i = 0; i < target->collision_boxes_count; i++) {
+        //             collision_box& b = target->collision_boxes[i];
                     
-                    // Střed ve světě relativně k shiftu
-                    // float mid_x = (b.sx + b.ex) * 0.5f - (float)x_shift;
-                    // float mid_y = (b.sy + b.ey) * 0.5f;
-                    // float mid_z = (b.sz + b.ez) * 0.5f - (float)z_shift;
+        //             // Střed ve světě relativně k shiftu
+        //             // float mid_x = (b.sx + b.ex) * 0.5f - (float)x_shift;
+        //             // float mid_y = (b.sy + b.ey) * 0.5f;
+        //             // float mid_z = (b.sz + b.ez) * 0.5f - (float)z_shift;
 
-                    float mid_x = (b.sx + b.ex) * 0.5f;
-                    float mid_y = (b.sy + b.ey) * 0.5f;
-                    float mid_z = (b.sz + b.ez) * 0.5f;
+        //             float mid_x = (b.sx + b.ex) * 0.5f;
+        //             float mid_y = (b.sy + b.ey) * 0.5f;
+        //             float mid_z = (b.sz + b.ez) * 0.5f;
 
-                    // Rozměry
-                    float hx = (b.ex - b.sx) * 0.5f;
-                    float hy = (b.ey - b.sy) * 0.5f;
-                    float hz = (b.ez - b.sz) * 0.5f;
+        //             // Rozměry
+        //             float hx = (b.ex - b.sx) * 0.5f;
+        //             float hy = (b.ey - b.sy) * 0.5f;
+        //             float hz = (b.ez - b.sz) * 0.5f;
 
-                    // Předvýpočet sin/cos (stejně jako v tvém renderu)
-                    float sx = sinf(b.rx), cx = cosf(b.rx);
-                    float sy = sinf(b.ry), cy = cosf(b.ry);
-                    float sz = sinf(b.rz), cz = cosf(b.rz);
+        //             // Předvýpočet sin/cos (stejně jako v tvém renderu)
+        //             float sx = sinf(b.rx), cx = cosf(b.rx);
+        //             float sy = sinf(b.ry), cy = cosf(b.ry);
+        //             float sz = sinf(b.rz), cz = cosf(b.rz);
 
-                    // Definice 8 vrcholů boxu v local space
-                    float vx[8] = {-hx,  hx,  hx, -hx, -hx,  hx,  hx, -hx};
-                    float vy[8] = {-hy, -hy,  hy,  hy, -hy, -hy,  hy,  hy};
-                    float vz[8] = { hz,  hz,  hz,  hz, -hz, -hz, -hz, -hz};
+        //             // Definice 8 vrcholů boxu v local space
+        //             float vx[8] = {-hx,  hx,  hx, -hx, -hx,  hx,  hx, -hx};
+        //             float vy[8] = {-hy, -hy,  hy,  hy, -hy, -hy,  hy,  hy};
+        //             float vz[8] = { hz,  hz,  hz,  hz, -hz, -hz, -hz, -hz};
 
-                    // Rotace každého vrcholu (přesně podle tvého renderovacího kódu)
-                    for(int v=0; v<8; v++) {
-                        float x = vx[v];
-                        float y = vy[v];
-                        float z = vz[v];
+        //             // Rotace každého vrcholu (přesně podle tvého renderovacího kódu)
+        //             for(int v=0; v<8; v++) {
+        //                 float x = vx[v];
+        //                 float y = vy[v];
+        //                 float z = vz[v];
 
-                        // 1. Rotace Y
-                        float x1 = x*cy + z*sy;
-                        float z1 = -x*sy + z*cy;
-                        x = x1; z = z1;
+        //                 // 1. Rotace Y
+        //                 float x1 = x*cy + z*sy;
+        //                 float z1 = -x*sy + z*cy;
+        //                 x = x1; z = z1;
 
-                        // 2. Rotace X
-                        float y1 = y*cx - z*sx;
-                        float z2 = y*sx + z*cx;
-                        y = y1; z = z2;
+        //                 // 2. Rotace X
+        //                 float y1 = y*cx - z*sx;
+        //                 float z2 = y*sx + z*cx;
+        //                 y = y1; z = z2;
 
-                        // 3. Rotace Z
-                        float x2 = x*cz - y*sz;
-                        float y2 = x*sz + y*cz;
-                        x = x2; y = y2;
+        //                 // 3. Rotace Z
+        //                 float x2 = x*cz - y*sz;
+        //                 float y2 = x*sz + y*cz;
+        //                 x = x2; y = y2;
 
-                        vx[v] = x + mid_x;
-                        vy[v] = y + mid_y;
-                        vz[v] = z + mid_z;
-                    }
+        //                 vx[v] = x + mid_x;
+        //                 vy[v] = y + mid_y;
+        //                 vz[v] = z + mid_z;
+        //             }
 
-                    // Kreslení čar mezi rotovanými vrcholy
-                    glBegin(GL_LINES);
-                        // Spodní čtverec (indexy 0,1,5,4) - podle tvého verts pole
-                        glVertex3f(vx[0], vy[0], vz[0]); glVertex3f(vx[1], vy[1], vz[1]);
-                        glVertex3f(vx[1], vy[1], vz[1]); glVertex3f(vx[5], vy[5], vz[5]);
-                        glVertex3f(vx[5], vy[5], vz[5]); glVertex3f(vx[4], vy[4], vz[4]);
-                        glVertex3f(vx[4], vy[4], vz[4]); glVertex3f(vx[0], vy[0], vz[0]);
-                        // Horní čtverec (indexy 3,2,6,7)
-                        glVertex3f(vx[3], vy[3], vz[3]); glVertex3f(vx[2], vy[2], vz[2]);
-                        glVertex3f(vx[2], vy[2], vz[2]); glVertex3f(vx[6], vy[6], vz[6]);
-                        glVertex3f(vx[6], vy[6], vz[6]); glVertex3f(vx[7], vy[7], vz[7]);
-                        glVertex3f(vx[7], vy[7], vz[7]); glVertex3f(vx[3], vy[3], vz[3]);
-                        // Svislé hrany
-                        glVertex3f(vx[0], vy[0], vz[0]); glVertex3f(vx[3], vy[3], vz[3]);
-                        glVertex3f(vx[1], vy[1], vz[1]); glVertex3f(vx[2], vy[2], vz[2]);
-                        glVertex3f(vx[5], vy[5], vz[5]); glVertex3f(vx[6], vy[6], vz[6]);
-                        glVertex3f(vx[4], vy[4], vz[4]); glVertex3f(vx[7], vy[7], vz[7]);
-                    glEnd();
-                }
-            }
-        }
+        //             // Kreslení čar mezi rotovanými vrcholy
+        //             glBegin(GL_LINES);
+        //                 // Spodní čtverec (indexy 0,1,5,4) - podle tvého verts pole
+        //                 glVertex3f(vx[0], vy[0], vz[0]); glVertex3f(vx[1], vy[1], vz[1]);
+        //                 glVertex3f(vx[1], vy[1], vz[1]); glVertex3f(vx[5], vy[5], vz[5]);
+        //                 glVertex3f(vx[5], vy[5], vz[5]); glVertex3f(vx[4], vy[4], vz[4]);
+        //                 glVertex3f(vx[4], vy[4], vz[4]); glVertex3f(vx[0], vy[0], vz[0]);
+        //                 // Horní čtverec (indexy 3,2,6,7)
+        //                 glVertex3f(vx[3], vy[3], vz[3]); glVertex3f(vx[2], vy[2], vz[2]);
+        //                 glVertex3f(vx[2], vy[2], vz[2]); glVertex3f(vx[6], vy[6], vz[6]);
+        //                 glVertex3f(vx[6], vy[6], vz[6]); glVertex3f(vx[7], vy[7], vz[7]);
+        //                 glVertex3f(vx[7], vy[7], vz[7]); glVertex3f(vx[3], vy[3], vz[3]);
+        //                 // Svislé hrany
+        //                 glVertex3f(vx[0], vy[0], vz[0]); glVertex3f(vx[3], vy[3], vz[3]);
+        //                 glVertex3f(vx[1], vy[1], vz[1]); glVertex3f(vx[2], vy[2], vz[2]);
+        //                 glVertex3f(vx[5], vy[5], vz[5]); glVertex3f(vx[6], vy[6], vz[6]);
+        //                 glVertex3f(vx[4], vy[4], vz[4]); glVertex3f(vx[7], vy[7], vz[7]);
+        //             glEnd();
+        //         }
+        //     }
+        // }
         glPopAttrib();
 
 	}

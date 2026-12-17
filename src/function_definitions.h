@@ -64,7 +64,7 @@ void auto_unload_chunks();
 void clear_chunks(bool completely);
 void gen_roads();
 void clear_chunks_heightmap();
-void check_for_chunks_visible();
+void check_for_chunks_visible(const float proj[16], const float view[16]);
 void create_cube(float x, float y, float z, float scx, float scy, float scz, float rx, float ry, float rz, int tex_id, bool castShadow);
 void create_cube(float x, float y, float z, float scx, float scy, float scz, float rx, float ry, float rz, int tex_id, float friction, bool castShadow);
 void load_objects();
@@ -86,3 +86,5 @@ void VKDR2_render();
 void VKDR2_get_gl_info();
 void VKDR2_MakeStaticBuffers(chunk* c, const std::vector<mesh>& objects);
 void VKDR2_CreateCarBuffers();
+
+void bake_minimap();

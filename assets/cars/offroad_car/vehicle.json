@@ -2,7 +2,7 @@
   "properties": {
     "engine_power": 1000.000000,
     "steering_type": 0,
-    "max_steer": 0.150000,
+    "max_steer": 0.100000,
     "steer_speed": 1.500000,
     "deformation_system": 3,
     "sound_divider": 70.000000,
@@ -1189,9 +1189,9 @@
 
   ],
   "objects": [
-    {"type":"wheel","properties":{"p1":42,"p2":43,"pTop":177,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":2.0}},
-    {"type":"wheel","properties":{"p1":30,"p2":31,"pTop":178,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":2.0}},
-    {"type":"wheel","properties":{"p1":49,"p2":48,"pTop":135,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":2.0}},
-    {"type":"wheel","properties":{"p1":36,"p2":37,"pTop":136,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":2.0}}
+    {"type":"wheel","properties":{"p1":42,"p2":43,"pTop":177,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":1.5}},
+    {"type":"wheel","properties":{"p1":30,"p2":31,"pTop":178,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":1.5}},
+    {"type":"wheel","properties":{"p1":49,"p2":48,"pTop":135,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":1.5}},
+    {"type":"wheel","properties":{"p1":36,"p2":37,"pTop":136,"radius":0.3, "rimRadius":0.165, "mass":20.0, "refPressure":10.0,"pressure":10.0,"rollingResistance":0.02, "pacejkaC":1.0, "tireStiffness": 60000.0, "damping": 0.3, "gripMu":1.5}}
   ]
 }

@@ -207,8 +207,8 @@ void gen_heightmap_redmap(){
     printf("gen heightmap redmap done\n");
 }
 void gen_heightmap_testmap(){
-    for (i=0;i<MAP_SIZE;i++){
-		for (j=0;j<MAP_SIZE;j++){
+    for (i=0;i<MAP_SIZE/10;i++){
+		for (j=0;j<MAP_SIZE/10;j++){
 			set_heightmap_height(i,j,0.0f);
 		}
 	}
@@ -438,9 +438,7 @@ void gen_chunk_heightmap(int cx, int cy){
     // printf("generating chunk %d %d\n", cx, cy);
     chunks[cx][cy]->generated=true;
 
-    if (selected_map==1){
-    } else if (selected_map==0){
-    } else if (selected_map==2){
+    if (selected_map==2){
         gen_heightmap_mountains_chunk(cx,cy);
     }
     // printf("chunk generation done\n");
@@ -485,7 +483,14 @@ std::vector<FlatCandidate> find_flat_locations(
            map_size, map_size, check_step, total_samples_needed);
 
     // --- 2. Skenování mapy ---
+    float progress=0.0f;
+    float last_progress=0.0f;
     for (int y = search_radius; y < map_size - search_radius; y += check_step) {
+        progress=(float)(y-search_radius)/(float)(map_size - search_radius);
+        if (progress-last_progress>0.05f){
+            progress_bar(progress,"finding flat places...");
+            last_progress=progress;
+        }
         for (int x = search_radius; x < map_size - search_radius; x += check_step) {
             
             // JEDNOPRŮCHODOVÝ výpočet průměru a variance:
@@ -521,4 +526,49 @@ std::vector<FlatCandidate> find_flat_locations(
 
     printf("[FIND FLAT] Nalezeno %zu vhodných rovných kandidátů.\n", candidates.size());
     return candidates;
+}
+void bake_minimap(){
+    printf("baking minimap...\n");
+
+    minimap_min=10000000.0f;
+    minimap_max=0.0f;
+    float scale=(float)(MINIMAP_SIZE)/(float)MAP_SIZE;
+    for (int x=0;x<MINIMAP_SIZE;x++){
+        for (int y=0;y<MINIMAP_SIZE;y++){
+            float h=mapgen_get_heightmap_height((float)y/(float)scale, (float)x/(float)scale);
+            minimap_heightmap[y][x]=h;
+            if (h<minimap_min){minimap_min=h;}
+            if (h>minimap_max){minimap_max=h;}
+        }
+    }
+}
+void put_min_max_to_chunks() {
+    printf("putting min max to chunks...\n");
+    const float MARGIN = 12.0f;
+
+    for (int cz = 0; cz < CHUNKS_SIZE; cz++) {
+        for (int cx = 0; cx < CHUNKS_SIZE; cx++) {
+            chunk* c = chunks[cz][cx];
+            if (!c) continue;
+
+            int mz_start = std::max(0, (int)floorf(((float)cz / CHUNKS_SIZE) * MINIMAP_SIZE));
+            int mz_end   = std::min(MINIMAP_SIZE - 1, (int)ceilf(((float)(cz + 1) / CHUNKS_SIZE) * MINIMAP_SIZE));
+            int mx_start = std::max(0, (int)floorf(((float)cx / CHUNKS_SIZE) * MINIMAP_SIZE));
+            int mx_end   = std::min(MINIMAP_SIZE - 1, (int)ceilf(((float)(cx + 1) / CHUNKS_SIZE) * MINIMAP_SIZE));
+
+            float min_h = FLT_MAX;
+            float max_h = -FLT_MAX;
+
+            for (int mz = mz_start; mz <= mz_end; mz++) {
+                for (int mx = mx_start; mx <= mx_end; mx++) {
+                    float h = (float)minimap_heightmap[mz][mx];
+                    if (h < min_h) min_h = h;
+                    if (h > max_h) max_h = h;
+                }
+            }
+
+            c->min = min_h - MARGIN;
+            c->max = max_h + MARGIN;
+        }
+    }
 }

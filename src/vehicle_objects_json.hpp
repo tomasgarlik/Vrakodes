@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstdio>
+#include <cstring>
+#include <fstream>
 #include <string>
 #include <vector>
 #include "json.hpp"
@@ -42,6 +44,35 @@ struct vehicle_object {
 };
 
 namespace vehicle_objects_json {
+
+inline bool parse_from_json(const json& root, std::vector<vehicle_object>& objects, std::string& error);
+
+inline bool is_objects_array_key_line(const char* line) {
+    return line && strstr(line, "\"objects\"") != nullptr;
+}
+
+inline bool write_json_string(FILE* file, const std::string& value) {
+    const std::string dumped = json(value).dump();
+    return fputs(dumped.c_str(), file) != EOF;
+}
+
+inline bool load_file(const char* path, std::vector<vehicle_object>& objects, std::string& error) {
+    std::ifstream file(path);
+    if (!file.is_open()) {
+        error = "Unable to open JSON file";
+        return false;
+    }
+
+    json root;
+    try {
+        file >> root;
+    } catch (const std::exception& exception) {
+        error = exception.what();
+        return false;
+    }
+
+    return parse_from_json(root, objects, error);
+}
 
 inline bool parse_from_json(const json& root, std::vector<vehicle_object>& objects, std::string& error) {
     objects.clear();

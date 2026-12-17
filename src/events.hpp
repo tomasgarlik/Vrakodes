@@ -225,8 +225,18 @@ int process_events(SDL_Window* screen)
 	steering=false;
 	// clic=false;
 	// While at least one event present
+ImGuiIO& io = ImGui::GetIO(); 
+
 	while (SDL_PollEvent(&event)) {
 		ImGui_ImplSDL2_ProcessEvent(&event);
+
+		if (io.WantCaptureMouse && (
+			event.type == SDL_MOUSEBUTTONDOWN ||
+			event.type == SDL_MOUSEBUTTONUP ||
+			event.type == SDL_MOUSEWHEEL ||
+			event.type == SDL_MOUSEMOTION)) {
+			continue;
+		}
 		switch (event.type) {
 			case SDL_QUIT:
 				quit(0);
@@ -316,6 +326,9 @@ int process_events(SDL_Window* screen)
 
 if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) {
         cars[driving_car].engine_force = cars[driving_car].engine_power;
+		if (cars[driving_car].velocity<30.0f){
+			cars[driving_car].engine_force+=cars[driving_car].engine_force*(1.0f-(cars[driving_car].velocity/30.0f))*1.1f;
+		}
         if (!last_time_gas){
                 audio_switch_to_sound2();
                 last_time_gas=true;

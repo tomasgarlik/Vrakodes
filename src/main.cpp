@@ -176,16 +176,35 @@ SDL_PollEvent(&event);
 printf("initing imgui...\n");
 IMGUI_CHECKVERSION();
 ImGui::CreateContext();
-ImGuiIO& io = ImGui::GetIO(); 
+ImGuiIO& io = ImGui::GetIO();
 
 ImGui_ImplSDL2_InitForOpenGL(window, context);
 ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, co používáš na Macu
-// float meritko = 1.5f; // Např. 1.5x zvětšení (150 %)
 
-// ImGuiStyle& style = ImGui::GetStyle();
-// style.ScaleAllSizes(meritko); // Zvětší padding, mezery, tloušťku čar, zaoblení atd.
 
-// ImGui::GetIO().FontGlobalScale = meritko;
+
+
+
+
+ImFontGlyphRangesBuilder builder;
+builder.AddRanges(io.Fonts->GetGlyphRangesDefault());
+builder.AddText("ěščřžýáíéúůďťňóĚŠČŘŽÝÁÍÉÚŮĎŤŇÓ\xE2\x80\xB0"); // čeština + znak ‰
+
+ImVector<ImWchar> ranges;
+builder.BuildRanges(&ranges);
+
+ImFontConfig config;
+config.OversampleH = 1;
+config.OversampleV = 1;
+config.PixelSnapH = true;
+// Na Windows např. Segoe UI nebo Arial, na Linuxu např. /usr/share/fonts/TTF/DejaVuSans.ttf
+io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
+
+
+
+
+
+
 	#ifndef __APPLE__
 		printf("initing glew (windows)...\n");
 		glewExperimental = GL_TRUE; // Nutné pro moderní ovladače
@@ -248,7 +267,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 	load_objects();
 	// gen_map_other();
 	cars[driving_car].deformation_system=0;
-	init_minimap(200);
+	init_minimap();
 	last_x_pos=x_pos;
 	last_z_pos=z_pos;
 	if (renderer==0){
@@ -296,6 +315,8 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 			if (generate_map){
 				progress_bar(0.0f, "Generating map...");
 				mapgen=true;
+				tree_pos_cache.clear();
+				bush_pos_cache.clear();
 				printf("regenerating map\n");
 				load_settings();
 				if (selected_map==0){
@@ -309,7 +330,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				clear_chunks(false);
 				init_gen_heightmap();
 				if (selected_map!=0){
-					flattest_places=find_flat_locations(MAP_SIZE,1.0f,500, 200.0f, 10.0f);
+					flattest_places=find_flat_locations(MAP_SIZE,1.0f,100, 200.0f, 10.0f);
 				}
 				if (selected_map!=MAP_TESTMAP){
         			gen_roads();
@@ -340,12 +361,16 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 					z_pos=spawnpoint.y;
 					y_pos=get_heightmap_height(x_pos, z_pos)+2.0f;
 				}
+				bake_minimap();
+				put_min_max_to_chunks();
 				in_car_mode=1;
 				static_plan.clear();
 				chunks_with_static_buffers.clear();
 				// if (check_static_objects_update(static_plan)) {
 				// 	apply_static_objects_update(static_plan, 1);
 				// }
+				last_x_pos=x_pos+rerender_interval*render_distance*2.0f;
+				last_z_pos=z_pos+rerender_interval*render_distance*2.0f;
 			}
 			if (shall_load_car){
 				// shall_load_car=false;
@@ -473,7 +498,6 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 
 		}
 		log("done");
-		check_for_chunks_visible();
 		if (!check_in_progress){
 			if (abs(last_x_pos-x_pos)>render_distance*rerender_interval || abs(last_z_pos-z_pos)>render_distance*rerender_interval){
 				if (static_plan.remaining()!=0){
@@ -497,7 +521,7 @@ ImGui_ImplOpenGL3_Init("#version 330"); // nebo "#version 410 core" podle toho, 
 				
 
 
-				printf("checking\n");
+				// printf("checking\n");
 				check_future = std::async(std::launch::async, []() {
 					StaticObjectsPlan temp_plan;
 					check_static_objects_update(temp_plan); // volá tvoji původní funkci beze změny

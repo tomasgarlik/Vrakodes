@@ -205,6 +205,32 @@ inline void draw_car_wheels_debug(const cardata& car) {
         }
     }
 }
+inline void draw_car_debug_line(int meh,int ii){
+    cardata& c=cars[meh];
+    joint_core& j=c.joints_core[ii];
+    debug_data.push_back({DEBUG_LINE, {
+        c.points[j.p1].x,
+        c.points[j.p1].y,
+        c.points[j.p1].z,
+        c.points[j.p2].x,
+        c.points[j.p2].y,
+        c.points[j.p2].z,
+        debug.joint_rendered_thickness
+    }});
+}
+inline void draw_car_debug_line_amp(int meh,int ii, float amp){
+    cardata& c=cars[meh];
+    joint_core& j=c.joints_core[ii];
+    debug_data.push_back({DEBUG_LINE, {
+        c.points[j.p1].x+((c.points[j.p1].x-c.debug_last_poses[j.p1].x)*amp),
+        c.points[j.p1].y+((c.points[j.p1].y-c.debug_last_poses[j.p1].y)*amp),
+        c.points[j.p1].z+((c.points[j.p1].z-c.debug_last_poses[j.p1].z)*amp),
+        c.points[j.p2].x+((c.points[j.p2].x-c.debug_last_poses[j.p2].x)*amp),
+        c.points[j.p2].y+((c.points[j.p2].y-c.debug_last_poses[j.p2].y)*amp),
+        c.points[j.p2].z+((c.points[j.p2].z-c.debug_last_poses[j.p2].z)*amp),
+        debug.joint_rendered_thickness
+    }});
+}
 inline void draw_car_debug() {
     if (debug.mode== 0) return;
     if (debug.mode== DEBUG_JOINT_FORCE || debug.mode== DEBUG_JOINT_FORCE_PER_STIFFNESS) {
@@ -274,97 +300,90 @@ for (int i = start_x; i < end_x; i += (int)chunk_sz) {
 }
     }
     if (debug.mode!=3){
-        // Nastavíme barvu pro kolizní boxy (např. červená, ať je to dobře vidět)
+        // Nastavíme barvu pro kolizní boxy
         debug_set_color(0.0f, 1.0f, 0.0f);
 
+        constexpr int SUBS_PER_CHUNK = CHUNK_SIZE / OBB_SUBCHUNK_FRACTION;
         int chunks_drawn = 2; // Rozsah chunků kolem hráče
-        // Velikost jednoho chunku předpokládám 50.0f podle tvého kódu
-        float chunk_size = CHUNK_SIZE; 
 
-        int start_x_meter = ((int)(x_pos / chunk_size) * chunk_size) - chunk_size * chunks_drawn;
-        int end_x_meter   = ((int)(x_pos / chunk_size) * chunk_size) + chunk_size * chunks_drawn;
-        int start_z_meter = ((int)(z_pos / chunk_size) * chunk_size) - chunk_size * chunks_drawn;
-        int end_z_meter   = ((int)(z_pos / chunk_size) * chunk_size) + chunk_size * chunks_drawn;
+        int center_cx = (int)floorf(x_pos / (float)CHUNK_SIZE);
+        int center_cz = (int)floorf(z_pos / (float)CHUNK_SIZE);
 
-        for (int i = start_x_meter; i < end_x_meter; i += (int)chunk_size) {
-            for (int j = start_z_meter; j < end_z_meter; j += (int)chunk_size) {
-                
-                // Převod světových souřadnic (i, j) na indexy do pole chunks[cz][cx]
-                // POZOR: Uprav si dělení podle toho, jak reálně převádíš metry na indexy chunků!
-                int cx = i / (int)chunk_size;
-                int cz = j / (int)chunk_size;
+        auto draw_edge = [](Vec3 s, Vec3 e) {
+            debug_draw_cylinder(s, e, 0.05f);
+        };
 
+        for (int cz = center_cz - chunks_drawn; cz <= center_cz + chunks_drawn; cz++) {
+            for (int cx = center_cx - chunks_drawn; cx <= center_cx + chunks_drawn; cx++) {
                 if (cx < 0 || cz < 0 || cx >= CHUNKS_SIZE || cz >= CHUNKS_SIZE) continue;
                 chunk* target = chunks[cz][cx];
                 if (target == NULL) continue;
 
-                for (int b_idx = 0; b_idx < target->collision_boxes_count; b_idx++) {
-                    collision_box& b = target->collision_boxes[b_idx];
-                    
-                    float mid_x = (b.sx + b.ex) * 0.5f;
-                    float mid_y = (b.sy + b.ey) * 0.5f;
-                    float mid_z = (b.sz + b.ez) * 0.5f;
+                for (int sub_z = 0; sub_z < SUBS_PER_CHUNK; sub_z++) {
+                    for (int sub_x = 0; sub_x < SUBS_PER_CHUNK; sub_x++) {
+                        obb_subchunk& sub = target->obb_subchunks[sub_z][sub_x];
 
-                    float hx = (b.ex - b.sx) * 0.5f;
-                    float hy = (b.ey - b.sy) * 0.5f;
-                    float hz = (b.ez - b.sz) * 0.5f;
+                        for (auto& b:sub.collision_boxes) {
 
-                    float sx = sinf(b.rx), cx_f = cosf(b.rx);
-                    float sy = sinf(b.ry), cy = cosf(b.ry);
-                    float sz = sinf(b.rz), cz_f = cosf(b.rz);
+                            float mid_x = (b.sx + b.ex) * 0.5f;
+                            float mid_y = (b.sy + b.ey) * 0.5f;
+                            float mid_z = (b.sz + b.ez) * 0.5f;
 
-                    float vx[8] = {-hx,  hx,  hx, -hx, -hx,  hx,  hx, -hx};
-                    float vy[8] = {-hy, -hy,  hy,  hy, -hy, -hy,  hy,  hy};
-                    float vz[8] = { hz,  hz,  hz,  hz, -hz, -hz, -hz, -hz};
+                            float hx = (b.ex - b.sx) * 0.5f;
+                            float hy = (b.ey - b.sy) * 0.5f;
+                            float hz = (b.ez - b.sz) * 0.5f;
 
-                    Vec3 v[8];
-                    for(int v_idx=0; v_idx<8; v_idx++) {
-                        float x = vx[v_idx];
-                        float y = vy[v_idx];
-                        float z = vz[v_idx];
+                            float sx = sinf(b.rx), cx_f = cosf(b.rx);
+                            float sy = sinf(b.ry), cy = cosf(b.ry);
+                            float sz = sinf(b.rz), cz_f = cosf(b.rz);
 
-                        // 1. Rotace Y
-                        float x1 = x*cy + z*sy;
-                        float z1 = -x*sy + z*cy;
-                        x = x1; z = z1;
+                            float vx[8] = {-hx,  hx,  hx, -hx, -hx,  hx,  hx, -hx};
+                            float vy[8] = {-hy, -hy,  hy,  hy, -hy, -hy,  hy,  hy};
+                            float vz[8] = { hz,  hz,  hz,  hz, -hz, -hz, -hz, -hz};
 
-                        // 2. Rotace X
-                        float y1 = y*cx_f - z*sx;
-                        float z2 = y*sx + z*cx_f;
-                        y = y1; z = z2;
+                            Vec3 v[8];
+                            for (int v_idx = 0; v_idx < 8; v_idx++) {
+                                float x = vx[v_idx];
+                                float y = vy[v_idx];
+                                float z = vz[v_idx];
 
-                        // 3. Rotace Z
-                        float x2 = x*cz_f - y*sz;
-                        float y2 = x*sz + y*cz_f;
-                        x = x2; y = y2;
+                                // 1. Rotace Y
+                                float x1 = x * cy + z * sy;
+                                float z1 = -x * sy + z * cy;
+                                x = x1; z = z1;
 
-                        v[v_idx].x = x + mid_x;
-                        v[v_idx].y = y + mid_y;
-                        v[v_idx].z = z + mid_z;
+                                // 2. Rotace X
+                                float y1 = y * cx_f - z * sx;
+                                float z2 = y * sx + z * cx_f;
+                                y = y1; z = z2;
+
+                                // 3. Rotace Z
+                                float x2 = x * cz_f - y * sz;
+                                float y2 = x * sz + y * cz_f;
+                                x = x2; y = y2;
+
+                                v[v_idx].x = x + mid_x;
+                                v[v_idx].y = y + mid_y;
+                                v[v_idx].z = z + mid_z;
+                            }
+
+                            // Spodní podstava
+                            draw_edge(v[0], v[1]); draw_edge(v[1], v[5]);
+                            draw_edge(v[5], v[4]); draw_edge(v[4], v[0]);
+
+                            // Horní podstava
+                            draw_edge(v[3], v[2]); draw_edge(v[2], v[6]);
+                            draw_edge(v[6], v[7]); draw_edge(v[7], v[3]);
+
+                            // Svislé stojny
+                            draw_edge(v[0], v[3]); draw_edge(v[1], v[2]);
+                            draw_edge(v[5], v[6]); draw_edge(v[4], v[7]);
+                        }
                     }
-
-                    // Kreslení hran pomocí tvé moderní funkce debug_draw_line / debug_draw_cylinder
-                    // Pokud nemáš debug_draw_line, můžeš použít tenký debug_draw_cylinder(start, end, 0.05f)
-                    auto draw_edge = [](Vec3 s, Vec3 e) {
-                        debug_draw_cylinder(s, e, 0.05f); 
-                    };
-
-                    // Spodní podstava
-                    draw_edge(v[0], v[1]); draw_edge(v[1], v[5]);
-                    draw_edge(v[5], v[4]); draw_edge(v[4], v[0]);
-                    
-                    // Horní podstava
-                    draw_edge(v[3], v[2]); draw_edge(v[2], v[6]);
-                    draw_edge(v[6], v[7]); draw_edge(v[7], v[3]);
-                    
-                    // Svislé stojny
-                    draw_edge(v[0], v[3]); draw_edge(v[1], v[2]);
-                    draw_edge(v[5], v[6]); draw_edge(v[4], v[7]);
                 }
             }
         }
     }
-    
     for (int meh = 0; meh < (int)cars.size(); meh++) {
         draw_car_wheels_debug(cars[meh]);
         // --- joints ---
@@ -382,50 +401,47 @@ for (int i = start_x; i < end_x; i += (int)chunk_sz) {
             if (ii>cars[meh].active_joints_count){r=1.0f;g=0.0f;b=0.0f;}
 
             debug_data.push_back({DEBUG_COLOR, {r,g,b}});
-            debug_data.push_back({DEBUG_LINE, {
-                cars[meh].points[cars[meh].joints_core[ii].p1].x,
-                cars[meh].points[cars[meh].joints_core[ii].p1].y,
-                cars[meh].points[cars[meh].joints_core[ii].p1].z,
-                cars[meh].points[cars[meh].joints_core[ii].p2].x,
-                cars[meh].points[cars[meh].joints_core[ii].p2].y,
-                cars[meh].points[cars[meh].joints_core[ii].p2].z,
-                debug.joint_rendered_thickness
-            }});
+            if (debug.enable_motion_amp){
+                draw_car_debug_line_amp(meh,ii, debug.motion_amp);
+            } else {
+                draw_car_debug_line(meh,ii);
+            }
+
         }
 
         if (debug.mode!= 3) {
             debug_set_color(1.0f, 0.0f, 0.0f);
             // 1. Spočítáme surový vektor pohybu (rozdíl pozic)
-float dx = cars[meh].pos_x - cars[meh].oldx;
-float dy = cars[meh].pos_y - cars[meh].oldy;
-float dz = cars[meh].pos_z - cars[meh].oldz;
+            float dx = cars[meh].pos_x - cars[meh].oldx;
+            float dy = cars[meh].pos_y - cars[meh].oldy;
+            float dz = cars[meh].pos_z - cars[meh].oldz;
 
-// 2. Spočítáme délku tohoto vektoru (vzdálenost, kterou auto urazilo)
-float distance = sqrtf(dx*dx + dy*dy + dz*dz);
+            // 2. Spočítáme délku tohoto vektoru (vzdálenost, kterou auto urazilo)
+            float distance = sqrtf(dx*dx + dy*dy + dz*dz);
 
-// Výchozí koncové body (pokud auto úplně stojí, čára ukáže aspoň kousek dopředu)
-float target_x = cars[meh].pos_x;
-float target_y = cars[meh].pos_y;
-float target_z = cars[meh].pos_z;
+            // Výchozí koncové body (pokud auto úplně stojí, čára ukáže aspoň kousek dopředu)
+            float target_x = cars[meh].pos_x;
+            float target_y = cars[meh].pos_y;
+            float target_z = cars[meh].pos_z;
 
-// Fixní délka debug čáry ve světě (např. 4 metry / jednotky)
-float line_length = 20.0f; 
+            // Fixní délka debug čáry ve světě (např. 4 metry / jednotky)
+            float line_length = 20.0f; 
 
-// 3. Pokud se auto hýbe, normalizujeme vektor a protáhneme ho o line_length
-if (distance > 0.0001f) {
-    target_x += (dx / distance) * line_length;
-    target_y += (dy / distance) * line_length;
-    target_z += (dz / distance) * line_length;
-} else {
-    // Nouzovka: Pokud auto absolutně stojí, můžeme čáru vykreslit 
-    // ve směru, kam auto kouká (pokud máš uložený forward vektor),
-    // nebo ji nechat nulovou. Nechme ji nulovou, ať je jasné, že stojí.
-}
+            // 3. Pokud se auto hýbe, normalizujeme vektor a protáhneme ho o line_length
+            if (distance > 0.0001f) {
+                target_x += (dx / distance) * line_length;
+                target_y += (dy / distance) * line_length;
+                target_z += (dz / distance) * line_length;
+            } else {
+                // Nouzovka: Pokud auto absolutně stojí, můžeme čáru vykreslit 
+                // ve směru, kam auto kouká (pokud máš uložený forward vektor),
+                // nebo ji nechat nulovou. Nechme ji nulovou, ať je jasné, že stojí.
+            }
 
-// 4. Poslat do debug dat
-debug_draw_line({cars[meh].pos_x, cars[meh].pos_y, cars[meh].pos_z},
-                {target_x, target_y, target_z},
-                0.05f);
+            // 4. Poslat do debug dat
+            debug_draw_line({cars[meh].pos_x, cars[meh].pos_y, cars[meh].pos_z},
+                            {target_x, target_y, target_z},
+                            0.05f);
             // --- collision faces ---
             for (int ii = 0; ii < cars[meh].col_faces_count; ii++) {
                 face& f = cars[meh].col_faces[ii];

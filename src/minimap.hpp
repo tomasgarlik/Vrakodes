@@ -27,9 +27,9 @@
 #include "fysics.hpp"
 #include "sound.hpp"
 #endif
-void init_minimap(int size){
-    printf("initing minimap at size %d\n", size);
-    minimap_surf=SDL_CreateRGBSurfaceWithFormat(0, size, size, 32, SDL_PIXELFORMAT_RGBA8888);
+void init_minimap(){
+    printf("initing minimap at size %d\n", MINIMAP_SIZE);
+    minimap_surf=SDL_CreateRGBSurfaceWithFormat(0, MINIMAP_SIZE, MINIMAP_SIZE, 32, SDL_PIXELFORMAT_RGBA8888);
 }
 void minimap_draw_pixel(int x, int y, int r, int g, int b){
     // Zamknutí paměti před zápisem
@@ -113,7 +113,7 @@ void draw_player_pointer(float x_pos, float z_pos, float x_rot, float scale, int
     int py = (int)(z_pos * scale);
 
     // 2. Vykreslení těla hráče (červené plné kolečko)
-    minimap_draw_circle(px, py, player_r, 255, 0, 0, true);
+    minimap_draw_circle(px, py, player_r, 0, 255, 255, true);
 
     // 3. Převod stupňů na radiány
     const float DEG2RAD = 3.14159265f / 180.0f;
@@ -127,33 +127,28 @@ void draw_player_pointer(float x_pos, float z_pos, float x_rot, float scale, int
     int end_y = py + (int)(sinf(rad) * pointer_len);
 
     // 6. Nakreslení žlutého ukazatele směru
-    minimap_draw_line(px, py, end_x, end_y, 255, 0, 0);
+    minimap_draw_line(px, py, end_x, end_y, 0, 255, 255);
 }
 void draw_minimap_surf(){
-    int minimap_size=minimap_surf->w;
-    float scale=(float)(minimap_size)/(float)MAP_SIZE;
+    float scale=(float)(MINIMAP_SIZE)/(float)MAP_SIZE;
     if (SDL_MUSTLOCK(minimap_surf)) SDL_LockSurface(minimap_surf);
-    float minimap_heightmap[minimap_size][minimap_size];
-    float min=10000000.0f;
-    float max=0.0f;
-    //get the heights into the array
-    for (int x=0;x<minimap_size;x++){
-        for (int y=0;y<minimap_size;y++){
-            float h=mapgen_get_heightmap_height((float)y/(float)scale, (float)x/(float)scale);
-            minimap_heightmap[y][x]=h;
-            if (h<min){min=h;}
-            if (h>max){max=h;}
-        }
-    }
+
+    // bake_minimap();
     //normalize the array
-    float mult=1.0f/(max-min);
-    for (int x=0;x<minimap_size;x++){
-        for (int y=0;y<minimap_size;y++){
-            float c=(minimap_heightmap[y][x]-=min)*=mult;
+    float mult=1.0f/(minimap_max-minimap_min);
+    for (int x=0;x<MINIMAP_SIZE;x++){
+        for (int y=0;y<MINIMAP_SIZE;y++){
+            float c=(minimap_heightmap[y][x]-minimap_min)*mult;
             c*=255.0f;
             minimap_draw_pixel(y, x, c,c,c);
         }
     }
+
+
+
+
+
+
     int player_rad=3;
     draw_player_pointer(x_pos, z_pos, x_rot, scale, player_rad);
     for (auto&fjdk:chaloupky){
@@ -161,15 +156,19 @@ void draw_minimap_surf(){
     }
     // 2. Varianta: Pokud roadparts odkazuje na indexy v roadpoints
     for (int i = 0; i < roadparts_len; i++) {
-        const auto& pt1 = roadpoints[roadparts[i].p1]; // nebo .p1 / .idx1
-        const auto& pt2 = roadpoints[roadparts[i].p2];   // nebo .p2 / .idx2
+        roadpart& r=roadparts[i];
+        const auto& pt1 = roadpoints[r.p1]; // nebo .p1 / .idx1
+        const auto& pt2 = roadpoints[r.p2];   // nebo .p2 / .idx2
 
         int x0 = (int)(pt1.y * scale);
         int y0 = (int)(pt1.x * scale); // nebo .z
         int x1 = (int)(pt2.y * scale);
         int y1 = (int)(pt2.x * scale);
-
-        minimap_draw_line(x0, y0, x1, y1, 255, 0, 0);
+        if (r.width>3.0f){
+            minimap_draw_line(x0, y0, x1, y1, 255, 255, 0);
+        } else {
+            minimap_draw_line(x0, y0, x1, y1, 255, 0, 0);
+        }
     }
     if (debug.mode!=0){
         for (auto&fjdk:major_road_points){

@@ -14,11 +14,15 @@
 #include <SDL_ttf.h>
 #include <OpenGL/gl.h>
 #endif
+// #define RETURN_ALL
 inline void lh(std::string text){
     // text="[h] "+text;
     // log(text);
 }
 inline float get_heightmap_pixel(int x, int z, float x_shift=0.0f, float z_shift=0.0f) {
+    #ifdef RETURN_ALL
+    return 1.0f;
+    #endif
     // 1. Ošetření posunu (shiftu)
     x += (int)x_shift;
     z += (int)z_shift;
@@ -62,6 +66,9 @@ inline float get_heightmap_pixel(int x, int z, float x_shift=0.0f, float z_shift
     return chunks[cz][cx]->heightmap[lz][lx];
 }
 inline float get_heightmap_height(float x, float z, float x_shift=0.0f, float z_shift=0.0f) {
+    #ifdef RETURN_ALL
+    return 1.0f;
+    #endif
     int gx0 = (int)x;
     int gz0 = (int)z;
 
@@ -80,12 +87,18 @@ inline float get_heightmap_height(float x, float z, float x_shift=0.0f, float z_
     return top * (1.0f - fz) + bottom * fz;
 }
 inline float mapgen_get_heightmap_height(float x, float z, float x_shift=0.0f, float z_shift=0.0f) {
+    #ifdef RETURN_ALL
+    return 1.0f;
+    #endif
     if (selected_map==MAP_MOUNTAINMAP){
         return gen_mountains_pixel(x,z,false);
     }
     return get_heightmap_height(x,z);
 }
 inline void set_heightmap_height(int x, int z, float val) {
+    #ifdef RETURN_ALL
+    return;
+    #endif
     x = fmodf(x, MAP_SIZE); 
     if (x < 0) x += MAP_SIZE;
     z = fmodf(z, MAP_SIZE); 
@@ -97,6 +110,9 @@ inline void set_heightmap_height(int x, int z, float val) {
 }
 /* x and z are world space, not chunk coordinates*/
 inline void set_chunk_permanency(int x, int z, bool permanent){
+    #ifdef RETURN_ALL
+    return;
+    #endif
     x = fmodf(x, MAP_SIZE); 
     if (x < 0) x += MAP_SIZE;
     z = fmodf(z, MAP_SIZE); 
@@ -107,6 +123,9 @@ inline void set_chunk_permanency(int x, int z, bool permanent){
     }
 }
 inline void set_chunk_tex_pres(int x, int z, int tex_pres){
+    #ifdef RETURN_ALL
+    return;
+    #endif
     x = fmodf(x, MAP_SIZE); 
     if (x < 0) x += MAP_SIZE;
     z = fmodf(z, MAP_SIZE); 
@@ -117,6 +136,9 @@ inline void set_chunk_tex_pres(int x, int z, int tex_pres){
     }
 }
 inline int get_chunk_tex_pres(int x, int z){
+    #ifdef RETURN_ALL
+    return 1.0f;
+    #endif
     x = fmodf(x, MAP_SIZE); 
     if (x < 0) x += MAP_SIZE;
     z = fmodf(z, MAP_SIZE); 
@@ -128,6 +150,9 @@ inline int get_chunk_tex_pres(int x, int z){
     return -1;
 }
 inline void add_heightmap_height(int x, int z, float val) {
+    #ifdef RETURN_ALL
+    return;
+    #endif
     lh("add heightmap height");
     x = fmodf(x, MAP_SIZE); 
     if (x < 0) x += MAP_SIZE;
@@ -154,6 +179,9 @@ inline void add_heightmap_height(int x, int z, float val) {
 
 }
 inline void set_heightmap_texture(int x, int z, int val) {
+    #ifdef RETURN_ALL
+    return;
+    #endif
     x = fmodf(x, MAP_SIZE); 
     if (x < 0) x += MAP_SIZE;
     z = fmodf(z, MAP_SIZE); 
@@ -164,7 +192,9 @@ inline void set_heightmap_texture(int x, int z, int val) {
     }
 }
 inline uint8_t get_heightmap_texture(int x, int z, float x_shift=0.0f, float z_shift=0.0f) {
-
+    // #ifdef RETURN_ALL
+    // return 1.0f;
+    // #endif
 
     x+=(int)x_shift;
     z+=(int)z_shift;
@@ -175,7 +205,6 @@ inline uint8_t get_heightmap_texture(int x, int z, float x_shift=0.0f, float z_s
     if (x < 0) x += MAP_SIZE;
 
     z = fmodf(z, MAP_SIZE); 
-
     if (z < 0) z += MAP_SIZE;
     if (x >= 0 && x < MAP_SIZE && z >= 0 && z < MAP_SIZE) {
         if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->loaded){
@@ -183,6 +212,7 @@ inline uint8_t get_heightmap_texture(int x, int z, float x_shift=0.0f, float z_s
                 return 0;
             };
         }
+
         if (!chunks[z / CHUNK_SIZE][x / CHUNK_SIZE]->generated){
             gen_chunk(z / CHUNK_SIZE,x / CHUNK_SIZE);
         }

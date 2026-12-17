@@ -102,6 +102,8 @@
 #define MENU_TYPE_PAUSE 4
 #define MENU_TYPE_SETTINGS 5
 
+#define MINIMAP_SIZE 200
+
 #define MAP_TESTMAP 0
 #define MAP_REDMAP 1
 #define MAP_MOUNTAINMAP 2
@@ -139,3 +141,7 @@
 #define OBJ_KLADY_IDX 4
 #define OBJ_SMALLBUSH_IDX 5
 #define OBJ_KOPRIVA_IDX 6
+#define OBJ_RETARDER_IDX 7
+#define OBJ_DEADBUSH_IDX 8
+
+#define MAX_PROMILE 2.5f

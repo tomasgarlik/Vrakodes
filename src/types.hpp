@@ -281,6 +281,7 @@ typedef struct {
 	float x_shift=0.0f;
 	float z_shift=0.0f;
 	bool flat_shading=true;
+    Vec3 debug_last_poses[MAX_PARTS]={};
 } cardata;
 typedef struct {
 	float sx;
@@ -368,24 +369,28 @@ struct MeshBuffer {
 	GLuint vertexCount = 0; //not used
 };
 typedef struct {
-	collision_box collision_boxes[500];
-	std::vector<int> objects;
-	std::vector<Vec3> object_poses;
-	int collision_boxes_count;
-	std::vector<std::vector<float>> heightmap;
-	std::vector<std::vector<uint8_t>> heightmap_tex;
-	std::vector<mesh> static_objects;
-	std::vector<MeshBuffer> staticBuffers;
+	std::vector<collision_box> collision_boxes;
+} obb_subchunk;
+typedef struct {
+	std::vector<int> objects={};
+	std::vector<Vec3> object_poses={};
+	std::vector<std::vector<float>> heightmap={};
+	std::vector<std::vector<uint8_t>> heightmap_tex={};
+	std::vector<mesh> static_objects={};
+	std::vector<MeshBuffer> staticBuffers={};
+	obb_subchunk obb_subchunks[CHUNK_SIZE/OBB_SUBCHUNK_FRACTION][CHUNK_SIZE/OBB_SUBCHUNK_FRACTION]={};
 	int lod=0;
 	int magic = 0xDEADBEEF;
-	bool loaded;
-	bool generated;
-	bool permanent;
-	int pres;
-	int tex_pres;
+	bool loaded=false;
+	bool generated=false;
+	bool permanent=false;
+	int pres=1;
+	int tex_pres=1;
 	bool shall_render=true; //false if the chunk is behind the camera and shoud not be rendered
-	int ter_x;
-	int ter_z;
+	int ter_x=0;
+	int ter_z=0;
+	float min=0.0f;
+	float max=10000000.0f;
 } chunk;
 struct TerrainVertex {
     float x, y, z;
@@ -470,4 +475,71 @@ struct StaticObjectsPlan {
 	int remaining() const {
         return (int)(to_unload.size() + to_reload.size() + to_load.size());
     }
+};
+struct PostProcessEffects {
+    bool show_fx = false;
+
+    // =========================================================
+    // 1. OMAMNÉ LÁTKY (vstupy pro UI)
+    // =========================================================
+    float drunk_intensity     = 0.0f;   // Alkohol (0.0 .. 2.5 promile)
+    float max_promile         = 2.5f;
+
+    float lsd_amount          = 0.0f;   // LSD (0.0 .. 250.0 µg)
+
+    float thc_amount          = 0.0f;   // THC / Konopí (0.0 .. 1.0)
+    float stimulant_amount    = 0.0f;   // Stimulanty: kokain / pervitin (0.0 .. 1.0)
+    float sedative_amount     = 0.0f;   // Opiáty / tlumivé léky / únava (0.0 .. 1.0)
+    float dissociative_amount = 0.0f;   // Disociativa: ketamin / N2O (0.0 .. 1.0)
+    float deliriant_amount    = 0.0f;   // Delirogeny / horečka / otrava (0.0 .. 1.0)
+
+
+    // Maxima pro přepočet do rozsahu 0.0 .. 1.0 pro shader
+    float max_lsd          = 250.0f;
+    float max_thc          = 50.0f;
+    float max_stimulant    = 150.0f;
+    float max_sedative     = 200.0f;
+    float max_dissociative = 200.0f;
+    float max_deliriant    = 100.0f;
+
+
+    // =========================================================
+    // 2. ZRAKOVÉ VADY (vstupy pro UI)
+    // =========================================================
+    float myopia              = 0.0f;   // Krátkozrakost (0.0 .. 1.0)
+    float hyperopia           = 0.0f;   // Dalekozrakost (0.0 .. 1.0)
+    float astigmatism         = 0.0f;   // Astigmatismus (0.0 .. 1.0)
+    float astigmatism_deg     = 45.0f;  // Úhel astigmatismu (0.0 .. 180.0 °)
+
+    float protanopia          = 0.0f;   // Barvoslepost: červená (0.0 .. 1.0)
+    float deuteranopia        = 0.0f;   // Barvoslepost: zelená (0.0 .. 1.0)
+    float tritanopia          = 0.0f;   // Barvoslepost: modrá (0.0 .. 1.0)
+    float achromatopsia       = 0.0f;   // Úplná barvoslepost / ČB (0.0 .. 1.0)
+
+    // =========================================================
+    // 3. VYPOČÍTANÉ HODNOTY PRO SHADER (plní updatePostProcessEffects)
+    // =========================================================
+    float color_matrix[9]     = { 1,0,0, 0,1,0, 0,0,1 };
+    float wave_amp            = 0.0f;   // LSD duhové vlny
+    float sway_amp            = 0.0f;   // Bimbání a vlnění obrazu (alkohol, THC)
+    float double_vision       = 0.0f;   // Dvojité vidění a aberace (alkohol)
+    float jitter_amp          = 0.0f;   // Rychlý mikrotřes (stimulanty, delirogeny)
+    float lens_warp           = 0.0f;   // >0 rybí oko (THC), <0 tunelové prohnutí (ketamin)
+    float tunnel_vignette     = 0.0f;   // Tunelové vidění (stimulanty)
+    float eyelid_close        = 0.0f;   // Zavírající se víčka (opiáty / únava)
+    float grain_amp           = 0.0f;   // Šum a temné záblesky (delirogeny / horečka)
+    float exposure_mult       = 1.0f;   // Násobič jasu (stimulanty vs. sedativa)
+    float trail_intensity     = 0.0f;   // Síla motion bluru v fboAccum (0.0 .. 1.0)
+
+    float eff_myopia          = 0.0f;   // Výsledná krátkozrakost (vada + drogy)
+    float eff_hyperopia       = 0.0f;   // Výsledná dalekozrakost (vada + drogy)
+    float eff_astigmatism     = 0.0f;   // Výsledný astigmatismus
+};
+struct debuginfostruct {
+    bool hide_group[MAX_GROUPS]={};
+    int mode=0;
+    float joint_rendered_thickness=0.01;
+    float motion_amp=20.0f;
+    bool enable_motion_amp=false;
+    // std::vector<std:
 };

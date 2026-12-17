@@ -11,6 +11,7 @@ SRC = src/main.cpp \
 
 # Automaticky vygeneruje seznam .o souborů ze seznamu .cpp
 OBJ = $(SRC:.cpp=.o)
+DEP = $(OBJ:.o=.d)
 
 ifeq ($(OS),Windows_NT)
     CXX = g++

@@ -25,8 +25,7 @@
 #include "renderer.hpp"
 #endif
 
-std::vector<Vec2> tree_pos_cache={};
-std::vector<Vec2> bush_pos_cache={};
+
 void rend_tex_face(unsigned int textur,point p1,point p2,point p3,point p4)
 {
     glBindTexture(GL_TEXTURE_2D, textur);
@@ -81,7 +80,7 @@ void load_textures()
 	printf("loading textures...\n");
     // obj_textures[0] = load_texture_PNG("assets/objects/textures/texture.png");
     obj_textures_count=1;
-    if (selected_map==1){
+    if (selected_map==MAP_REDMAP){
         log("map 1");
         log("0");
         textures[0] = load_texture("assets/mountain1.bmp");
@@ -97,7 +96,7 @@ void load_textures()
         textures[5] = load_texture_PNG("assets/mud.png");
         log("6");
         textures[6] = load_texture_PNG("assets/gravel.png");
-    } else if (selected_map==0){
+    } else if (selected_map==MAP_TESTMAP){
         log("map 0");
 textures[0] =123;
 
@@ -115,7 +114,7 @@ textures[0] =123;
         textures[5] = load_texture_PNG("assets/mud.png");
         log("6");
         textures[6] = load_texture_PNG("assets/gravel.png");
-    } else if (selected_map==2){
+    } else if (selected_map==MAP_MOUNTAINMAP){
         log("map 2");
         log("0");
         textures[0] = load_texture_PNG("assets/grass.png");
@@ -620,63 +619,77 @@ void update_static_objects_chunk(int ccx,int ccz){
     rend_map_other(c);
     makeStaticBuffers(c,c->static_objects);
 }
-bool is_chunk_visible(int cz, int cx)
-{
-    return true;
-    // Střed chunku ve světě
-    float center_x = (cx + 0.5f) * CHUNK_SIZE;
-    float center_z = (cz + 0.5f) * CHUNK_SIZE;
+struct FrustumPlane {
+    float a, b, c, d;
+};
 
-    // Vektor od kamery ke středu chunku
-    float dx = center_x - x_pos;
-    float dz = center_z - z_pos;
+static FrustumPlane frustum_planes[6];
 
-    // Poloměr opsané kružnice chunku (polovina úhlopříčky)
-    float chunk_radius = CHUNK_SIZE * 0.71f;
 
-    // ZMĚNA 1: Přesná polovina horizontálního FOV (doplň svůj poměr stran okna)
-    float aspect_ratio = 16.0f / 9.0f; // případně (float)window_width / window_height
-    float vfov_rad = FOV * (3.14159265f / 180.0f);
-    float half_fov_rad = atanf(tanf(vfov_rad * 0.5f) * aspect_ratio);
+static void update_frustum_from_matrices(const float proj[16], const float view[16]) {
+    float clip[16];
 
-    // Bezpečný kruh kolem hráče, který se zvětšuje s výškou nad terénem
-    float height_above_ground = std::max(0.0f, y_pos - get_heightmap_height(x_pos, z_pos));
-    float safe_radius = chunk_radius + height_above_ground * tanf(half_fov_rad);
-
-    float dist_sq = dx * dx + dz * dz;
-    if (dist_sq < safe_radius * safe_radius) {
-        return true;
-    }
-
-    // Směr pohledu kamery (předpoklad: x_rot je ve stupních)
-    // Zkus (x_rot - 180.0f) místo (-x_rot - 180.0f)
-float rad = (x_rot - 180.0f) * (3.14159265f / 180.0f);
-    float fwd_x = sinf(rad);
-    float fwd_z = -cosf(rad);
-
-    // Projekce na směr pohledu (dot product)
-    float forward_dist = dx * fwd_x + dz * fwd_z;
-
-    // 1. Rychlý test: celý chunk je kompletně za kamerou
-    if (forward_dist < -chunk_radius) {
-        return false;
-    }
-
-    // ZMĚNA 2: Přesný 2D test kružnice proti bočním rovinám FOV kuželu
-    float right_x = -fwd_z;
-    float right_z = fwd_x;
-    float side_dist = fabsf(dx * right_x + dz * right_z);
-
-    return side_dist * cosf(half_fov_rad) <= forward_dist * sinf(half_fov_rad) + chunk_radius;
-}
-void check_for_chunks_visible(){
-    for (auto& p:chunks_with_static_buffers){
-        chunk* c=chunks[p.first][p.second];
-        if (is_chunk_visible(c->ter_x,c->ter_z)){
-            c->shall_render=true;
-        } else {
-            c->shall_render=false;
+    for (int col = 0; col < 4; col++) {
+        for (int row = 0; row < 4; row++) {
+            clip[col * 4 + row] =
+                proj[0 * 4 + row] * view[col * 4 + 0] +
+                proj[1 * 4 + row] * view[col * 4 + 1] +
+                proj[2 * 4 + row] * view[col * 4 + 2] +
+                proj[3 * 4 + row] * view[col * 4 + 3];
         }
+    }
+
+    frustum_planes[0] = { clip[3] + clip[0], clip[7] + clip[4], clip[11] + clip[8],  clip[15] + clip[12] }; // Left
+    frustum_planes[1] = { clip[3] - clip[0], clip[7] - clip[4], clip[11] - clip[8],  clip[15] - clip[12] }; // Right
+    frustum_planes[2] = { clip[3] + clip[1], clip[7] + clip[5], clip[11] + clip[9],  clip[15] + clip[13] }; // Bottom
+    frustum_planes[3] = { clip[3] - clip[1], clip[7] - clip[5], clip[11] - clip[9],  clip[15] - clip[13] }; // Top
+    frustum_planes[4] = { clip[3] + clip[2], clip[7] + clip[6], clip[11] + clip[10], clip[15] + clip[14] }; // Near
+    frustum_planes[5] = { clip[3] - clip[2], clip[7] - clip[6], clip[11] - clip[10], clip[15] - clip[14] }; // Far
+}
+
+bool is_chunk_visible(int cx, int cz) {
+    if (cx < 0 || cx >= CHUNKS_SIZE || cz < 0 || cz >= CHUNKS_SIZE) return false;
+
+    const chunk* c = chunks[cx][cz];
+    if (!c) return false;
+
+    const float chunk_w = (float)CHUNK_SIZE;
+    float min_x = cx * chunk_w;
+    float max_x = (cx + 1) * chunk_w;
+    float min_y = c->min;
+    float max_y = c->max;
+    float min_z = cz * chunk_w;
+    float max_z = (cz + 1) * chunk_w;
+
+    for (int i = 0; i < 6; i++) {
+        const FrustumPlane& p = frustum_planes[i];
+        float px = (p.a >= 0.0f) ? max_x : min_x;
+        float py = (p.b >= 0.0f) ? max_y : min_y;
+        float pz = (p.c >= 0.0f) ? max_z : min_z;
+
+        if (p.a * px + p.b * py + p.c * pz + p.d < 0.0f) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void check_for_chunks_visible(const float proj[16], const float view[16]) {
+    update_frustum_from_matrices(proj, view);
+
+    int visible_count = 0;
+    for (auto& p : chunks_with_static_buffers) {
+        chunk* c = chunks[p.first][p.second];
+        if (c) {
+            c->shall_render = is_chunk_visible(p.first, p.second);
+            if (c->shall_render) visible_count++;
+        }
+    }
+
+    static Uint32 last_log = 0;
+    if (SDL_GetTicks() - last_log > 1000) {
+        last_log = SDL_GetTicks();
+        printf("Frustum visible: %d / %zu\n", visible_count, chunks_with_static_buffers.size());
     }
 }
 #include <algorithm> // pro std::sort
@@ -882,31 +895,103 @@ void add_object_to_world(float x, float y, float z, int object_id) {
         target->object_poses.push_back({x, y, z});
     }
 }
-void add_collision_box_to_world(collision_box box) {
-    // 1. Vypočítáme střed pro určení chunku (podle start a end souřadnic)
-    float mid_x = (box.sx + box.ex) / 2.0f;
-    float mid_z = (box.sz + box.ez) / 2.0f;
+constexpr float MAX_OBB_SIZE = (float)(CHUNK_SIZE/OBB_SUBCHUNK_FRACTION);
 
-    // 2. Indexy chunku
-    int cx = (int)(mid_x / CHUNK_SIZE);
-    int cz = (int)(mid_z / CHUNK_SIZE);
+// Pomocná funkce pro vložení jednoho (už malého) boxu do správného subchunku
+static void insert_single_collision_box(const collision_box& box) {
+    constexpr int SUBS_PER_CHUNK = CHUNK_SIZE / OBB_SUBCHUNK_FRACTION;
+    int MAX_SUBS = CHUNKS_SIZE * SUBS_PER_CHUNK;
 
-    // 3. Kontrola mezí
-    if (cx < 0 || cz < 0 || cx >= CHUNKS_SIZE || cz >= CHUNKS_SIZE) {
+    float mid_x = (box.sx + box.ex) * 0.5f;
+    float mid_z = (box.sz + box.ez) * 0.5f;
+
+    int gx = (int)floorf(mid_x / (float)OBB_SUBCHUNK_FRACTION);
+    int gz = (int)floorf(mid_z / (float)OBB_SUBCHUNK_FRACTION);
+
+    if (gx < 0 || gz < 0 || gx >= MAX_SUBS || gz >= MAX_SUBS) {
         return;
     }
 
-    // 4. Získání pointeru
+    int cx    = gx / SUBS_PER_CHUNK;
+    int cz    = gz / SUBS_PER_CHUNK;
+    int sub_x = gx % SUBS_PER_CHUNK;
+    int sub_z = gz % SUBS_PER_CHUNK;
+
     chunk* target = chunks[cz][cx];
     if (target == NULL) return;
 
-    // 5. Uložení celého boxu
-    if (target->collision_boxes_count < 5000) {
-        // V C můžeš struktury kopírovat takhle jednoduše přiřazením
-        target->collision_boxes[target->collision_boxes_count] = box;
-        target->collision_boxes_count++;
-    } else {
-        // printf("VAROVANI: Chunk [%d, %d] je plny (500 boxu)!\n", cx, cz);
+    target->obb_subchunks[sub_z][sub_x].collision_boxes.push_back(box);
+}
+
+void add_collision_box_to_world(collision_box box) {
+    float size_x = fabsf(box.ex - box.sx);
+    float size_y = fabsf(box.ey - box.sy);
+    float size_z = fabsf(box.ez - box.sz);
+
+    int nx = (size_x > MAX_OBB_SIZE) ? (int)ceilf(size_x / MAX_OBB_SIZE) : 1;
+    int nz = (size_z > MAX_OBB_SIZE) ? (int)ceilf(size_z / MAX_OBB_SIZE) : 1;
+
+    // Rychlá cesta: box už podmínku splňuje
+    if (nx == 1 && nz == 1) {
+        insert_single_collision_box(box);
+        return;
+    }
+
+    float mid_x = (box.sx + box.ex) * 0.5f;
+    float mid_y = (box.sy + box.ey) * 0.5f;
+    float mid_z = (box.sz + box.ez) * 0.5f;
+
+    float sub_sx = size_x / (float)nx;
+    float sub_sz = size_z / (float)nz;
+    float half_sub_x = sub_sx * 0.5f;
+    float half_sub_y = size_y * 0.5f;
+    float half_sub_z = sub_sz * 0.5f;
+
+    // Předvýpočet rotace (stejné pořadí Y -> X -> Z jako v debug vykreslování)
+    float s_rx = sinf(box.rx), c_rx = cosf(box.rx);
+    float s_ry = sinf(box.ry), c_ry = cosf(box.ry);
+    float s_rz = sinf(box.rz), c_rz = cosf(box.rz);
+
+    for (int ix = 0; ix < nx; ix++) {
+        float ox = -size_x * 0.5f + (ix + 0.5f) * sub_sx;
+
+        for (int iz = 0; iz < nz; iz++) {
+            float oz = -size_z * 0.5f + (iz + 0.5f) * sub_sz;
+
+            // Otočení lokálního offsetu (ox, 0, oz) do světových souřadnic
+            float x = ox;
+            float y = 0.0f;
+            float z = oz;
+
+            // 1. Rotace Y
+            float x1 =  x * c_ry + z * s_ry;
+            float z1 = -x * s_ry + z * c_ry;
+            x = x1; z = z1;
+
+            // 2. Rotace X
+            float y1 = y * c_rx - z * s_rx;
+            float z2 = y * s_rx + z * c_rx;
+            y = y1; z = z2;
+
+            // 3. Rotace Z
+            float x2 = x * c_rz - y * s_rz;
+            float y2 = x * s_rz + y * c_rz;
+            x = x2; y = y2;
+
+            float new_mid_x = mid_x + x;
+            float new_mid_y = mid_y + y;
+            float new_mid_z = mid_z + z;
+
+            collision_box sub_box = box; // zkopíruje rotaci, tření i ostatní parametry
+            sub_box.sx = new_mid_x - half_sub_x;
+            sub_box.ex = new_mid_x + half_sub_x;
+            sub_box.sy = new_mid_y - half_sub_y;
+            sub_box.ey = new_mid_y + half_sub_y;
+            sub_box.sz = new_mid_z - half_sub_z;
+            sub_box.ez = new_mid_z + half_sub_z;
+
+            insert_single_collision_box(sub_box);
+        }
     }
 }
 void create_cube(float x, float y, float z, float scx, float scy, float scz, float rx, float ry, float rz, int tex_id, bool castShadow=true){
@@ -1353,7 +1438,7 @@ void add_tree(int x, int y){
     add_object_to_world(y, tree_h, x, obj);
 }
 void add_klady(int x, int y){
-    printf("[add klady] making klady at %d %d\n", x,y);
+    // printf("[add klady] making klady at %d %d\n", x,y);
     float tree_h = mapgen_get_heightmap_height(y, x);
     float w=1.94;
     collision_box box={};
@@ -1393,6 +1478,11 @@ void add_bush(int x, int y){
     int type=randint(0,1);
     float h = mapgen_get_heightmap_height(y, x);
     add_object_to_world(y, h, x, type+OBJ_SMALLBUSH_IDX);
+}
+void add_deadbush(int x, int y){
+    // int type=randint(0,1);
+    float h = mapgen_get_heightmap_height(y, x);
+    add_object_to_world(y, h, x, OBJ_DEADBUSH_IDX);
 }
 
 void gen_forest(float cx, float cz, float radius, int density = 50) {
@@ -1444,7 +1534,7 @@ void gen_forest(float cx, float cz, float radius, int density = 50) {
 
 
 
-printf("[gen forest] making klady...\n");
+// printf("[gen forest] making klady...\n");
     float angle = (float)randint(0, 359) * (3.14159265f / 180.0f);
 
     float j = cx + radius * cosf(angle);
@@ -1469,7 +1559,7 @@ printf("[gen forest] making klady...\n");
         }
     }
     if (!gen_road(last_pos,closest_pos,2.0f,false, 100.0f)){
-        gen_road_2(last_pos, closest_pos, 2.0f, 10.0f, 10,0.8f, 2.0f, 0.5f);
+        gen_road_2(last_pos, closest_pos, 2.0f, 20.0f, 10,0.8f, 2.0f, 0.5f);
     }
     for (int t = 0; t < num_klady; t++) {
         float a = (float)randint(0, 359) * (3.14159265f / 180.0f);
@@ -1482,22 +1572,29 @@ printf("[gen forest] making klady...\n");
         if (h>250.0f){continue;}
         add_klady(pk, pj);
         Vec3 pos = {pk, h, pj};
-        gen_road_2(last_pos, pos, 2.0f, 10.0f, 5,0.2f, 2.0f, 0.5f);
+        gen_road_2(last_pos, pos, 2.0f, 20.0f, 5,0.2f, 2.0f, 0.5f);
         last_pos = pos;
     }
 }
 void place_trees(){
+    printf("placing trees...\n");
     for (auto& p:tree_pos_cache){
         if (get_heightmap_texture(p.y,p.x)!=1 && get_heightmap_texture(p.y,p.x)!=6){
             add_tree(p.x,p.y);
         }
     }
-
+    printf("bushes...\n");
     for (auto& p:bush_pos_cache){
         if (get_heightmap_texture(p.y,p.x)!=1 && get_heightmap_texture(p.y,p.x)!=6){
-            add_bush(p.x,p.y);
+            if (get_heightmap_texture(p.y,p.x)==5){
+                add_deadbush(p.x,p.y);
+            } else {
+                add_bush(p.x,p.y);
+            }
         }
     }
+    printf("placing trees done\n");
+
 }
 
 void add_retarder(float x, float y, float z, float roty){
@@ -1538,9 +1635,11 @@ void add_retarder(float x, float y, float z, float roty){
     box.ez=z+(RETARDER_SFAT);
     add_collision_box_to_world(box);
 
-    mesh m=load_obj("assets/objects/retarder.obj", "assets/objects/textures/retarder.png");
+    mesh m=objects[OBJ_RETARDER_IDX];
+    mesh m2=lqobjects[OBJ_RETARDER_IDX];
     rotate_mesh(&m, 0.0f, roty/RAD_DEG, 0.0f);
-    add_object(m);
+    rotate_mesh(&m2, 0.0f, roty/RAD_DEG, 0.0f);
+    add_object(m,m2);
     add_object_to_world(x, y, z, objects.size() - 1);
 
 
@@ -1633,7 +1732,7 @@ void gen_map_other()
         //     }
         // }
         // for (i=0;i<(int)((float)((MAP_SIZE)*(MAP_SIZE))/1000000.0f);i++){
-        for (int fr=0;fr<70;fr++){
+        for (int fr=0;fr<80;fr++){
             progress_bar((float)fr/20.0f, "Generating forests...");
             j=randint(0, MAP_SIZE);
             k=randint(0, MAP_SIZE); 
@@ -1877,28 +1976,34 @@ unsigned int rend_arena()
     return map_list;
 }
 void init_map_memory() {
-	printf("allocating map memory... (%d x %d chunks, total %d, MAP_SIZE=%d, CHUNK_SIZE=%d)\n", CHUNKS_SIZE, CHUNKS_SIZE, CHUNKS_SIZE*CHUNKS_SIZE, MAP_SIZE, CHUNK_SIZE);
-    CHUNKS_SIZE=MAP_SIZE/CHUNK_SIZE;
+    CHUNKS_SIZE = MAP_SIZE / CHUNK_SIZE;
+    printf("allocating map memory... (%d x %d chunks, total %d, MAP_SIZE=%d, CHUNK_SIZE=%d)\n",
+           CHUNKS_SIZE, CHUNKS_SIZE, CHUNKS_SIZE * CHUNKS_SIZE, MAP_SIZE, CHUNK_SIZE);
+
+    chunks.reserve(CHUNKS_SIZE);
     for (int z = 0; z < CHUNKS_SIZE; z++) {
         chunks.emplace_back();
+        chunks[z].reserve(CHUNKS_SIZE);
         for (int x = 0; x < CHUNKS_SIZE; x++) {
-            chunks[z].push_back((chunk*)calloc(1, sizeof(chunk)));
-            if (chunks[z][x] == NULL) {
-                printf("FATAL ERROR: Out of memory for chunk [%d][%d]\n", x, z);
-                SDL_Delay(100);
-                exit(1);
-            }
+            chunks[z].push_back(new chunk());
         }
     }
 }
-void clear_chunk(int cz, int cx, bool permanent_ones=false){
-    chunks[cz][cx]->collision_boxes_count=0;
-    chunks[cz][cx]->objects.clear();
-    chunks[cz][cx]->object_poses.clear();
-    if (permanent_ones){
-        chunks[cz][cx]->permanent=false;
+void clear_chunk(int cz, int cx, bool permanent_ones = false) {
+    constexpr int SUBS_PER_CHUNK = CHUNK_SIZE / OBB_SUBCHUNK_FRACTION;
+    chunk* c = chunks[cz][cx];
+
+    for (int sz = 0; sz < SUBS_PER_CHUNK; sz++) {
+        for (int sx = 0; sx < SUBS_PER_CHUNK; sx++) {
+            c->obb_subchunks[sz][sx].collision_boxes.clear();
+        }
     }
-    chunks[cz][cx]->tex_pres=-1;
+    c->objects.clear();
+    c->object_poses.clear();
+    if (permanent_ones) {
+        c->permanent = false;
+    }
+    c->tex_pres = -1;
 }
 void clear_chunk_heightmap(int cz, int cx){
     // chunks[cz][cx]->heightmap.clear();
@@ -1932,6 +2037,7 @@ void clear_chunks(bool completely=true){
         }   
     }
     clear_chunks_heightmap();
+    chunks_with_static_buffers.clear();
     chaloupky.clear();
     chunks_loaded=0;
 }
@@ -2050,6 +2156,7 @@ bool init_chunk(int cx, int cy, int pres=1){
         // auto_unload_chunks();
         return false;
     }
+
     lhh("i1");
     chunks[cx][cy]->heightmap.resize(pres);
     chunks[cx][cy]->heightmap_tex.resize(pres);
@@ -2058,7 +2165,6 @@ bool init_chunk(int cx, int cy, int pres=1){
     for (auto& a:chunks[cx][cy]->heightmap){
         a.resize(pres);
     }
-
     for (auto& a:chunks[cx][cy]->heightmap_tex){
         a.resize(pres);
     }
@@ -2474,7 +2580,7 @@ void gen_roads() {
 }
 void gen_chunk(int cz, int cx){
     gen_chunk_heightmap(cz,cx);
-    chunk* c = chunks[cz][cx];
+    // chunk* c = chunks[cz][cx];
 }
 void find_closest_roadpoint() {
     if (debug.mode == 0) {

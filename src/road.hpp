@@ -19,6 +19,16 @@
 #include "global_vars.hpp"
 #include "renderer.hpp"
 #endif
+#include <cstdio>
+
+// Zakomentuj tenhle řádek pro vypnutí všech rprintf v projektu
+// #define ENABLE_YAP
+
+#ifdef ENABLE_YAP
+    #define rprintf(...) printf(__VA_ARGS__)
+#else
+    #define rprintf(...) ((void)0)
+#endif
 // #define ROAD_LOGGING 1
 void subdivide_roads(int start_part_idx, int end_part_idx) {
     // return;
@@ -334,7 +344,7 @@ void gen_road_fallback_fallback(Vec3 road_start, Vec3 road_end, float width, flo
     limit_road_incline(start_part_idx, end_part_idx, 0.1f);
 }
 void gen_road_fallback(Vec3 road_start, Vec3 road_end, float width, float roadpart_size=100.0f) {
-    printf("gen road fallback\n");
+    rprintf("gen road fallback\n");
     int initial_roadparts_len = roadparts_len;
     // --- NASTAVENÍ LIMITŮ ---
     const float MAX_HEIGHT_DIFF = 10.0f; // Maximální stoupání na jeden krok (roadpart_size)
@@ -944,7 +954,7 @@ int get_roadpoint_at(Vec3 pos, float tolerance = 1.0f) {
 }
 
 bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size, float w1, float w2, float w3, float w4, float min_relative_angle_score, float max_height_diff, float min_ang_score, int angle_attempts, int beam_width, int lookahead, bool calculate_absolute_height_score=true) {
-    printf(RESET"        gggenerating road...\n");
+    rprintf(RESET"        gggenerating road...\n");
     float weights[] = {w1, w2, w3, w4};
     bool uspech = false;
 
@@ -952,7 +962,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
     int start_part_idx = (int)roadparts.size();
     int initial_roadpoints_idx = roadpoints_len;
     // ------------------------------------------
-    printf("        creating road, start part IDX=%d\n", start_part_idx);
+    rprintf("        creating road, start part IDX=%d\n", start_part_idx);
     Vec3 last_pos  = road_start;
     float last_angle = get_angle(road_start.x, road_start.z, road_end.x, road_end.z);
     roadpoints.push_back({});
@@ -960,7 +970,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
     roadpoints[roadpoints_len].y = road_start.z;
     roadpoints[roadpoints_len].h = road_start.y;
     #ifdef ROAD_LOGGING
-    printf("        added road start point: %f %f %f\n", road_start.x, road_start.y, road_start.z);
+    rprintf("        added road start point: %f %f %f\n", road_start.x, road_start.y, road_start.z);
     #endif
     roadpoints_len++;
     int iterations = 0;
@@ -1009,7 +1019,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
             beam.push_back(c);
         }
 
-        if (beam.empty()) { uspech = false; printf("beam is empty\n"); break; }
+        if (beam.empty()) { uspech = false; rprintf("beam is empty\n"); break; }
 
         // --- LOOKAHEAD SMYČKA (DALŠÍ KROKY) ---
         for (int step = 1; step < lookahead; step++) {
@@ -1050,7 +1060,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
             beam = next_beam;
         }
 
-        if (beam.empty()) { uspech = false; printf("beam is empty\n"); break; }
+        if (beam.empty()) { uspech = false; rprintf("beam is empty\n"); break; }
 
         Vec3 next = beam[0].path[0];
 
@@ -1070,17 +1080,17 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
         // if (touching && !(roadpoints[touching_index].x==road_start.x && roadpoints[touching_index].y==road_start.z) && get_dist(road_start,last_pos)>get_dist(road_start,road_end)/3.0f) {
         if (touching) {
             if (touching_index>=start_part_idx){
-                printf("        touching index>=start part idx\n");
+                rprintf("        touching index>=start part idx\n");
                 uspech=false;
                 break;
             }
-            printf("        trying to connect to point %d at %d,%d after %d iterations, trying reachable...\n", touching_index, (int)roadpoints[touching_index].x, (int)roadpoints[touching_index].y, iterations);
+            rprintf("        trying to connect to point %d at %d,%d after %d iterations, trying reachable...\n", touching_index, (int)roadpoints[touching_index].x, (int)roadpoints[touching_index].y, iterations);
             int p2=get_roadpoint_at(road_end, 5.0f);
             if (p2==-1){
-                printf("road end doesnt exist yet, not connecting\n");
+                rprintf("road end doesnt exist yet, not connecting\n");
             } else if (can_reach_roadpoint(initial_roadpoints_idx,p2)){
                 
-                printf("        connected to point %d at %d,%d after %d iterations\n", touching_index, (int)roadpoints[touching_index].x, (int)roadpoints[touching_index].y, iterations);
+                rprintf("        connected to point %d at %d,%d after %d iterations\n", touching_index, (int)roadpoints[touching_index].x, (int)roadpoints[touching_index].y, iterations);
                 int start_point_idx = roadpoints_len - 1;
                 int end_point_idx = touching_index;
 
@@ -1127,7 +1137,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
 
                 break;
             } else {
-                printf("reachable rejected\n");
+                rprintf("reachable rejected\n");
             }
         }
 
@@ -1143,7 +1153,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
         roadparts_len++;
         iterations++;
         #ifdef ROAD_LOGGING
-        printf(YELLOW"        added point %d at %d,%d,%d after %d iterations\n" RESET, roadpoints_len-1, (int)next.x, (int)next.y, (int)next.z, iterations);
+        rprintf(YELLOW"        added point %d at %d,%d,%d after %d iterations\n" RESET, roadpoints_len-1, (int)next.x, (int)next.y, (int)next.z, iterations);
         #endif
         last_angle = get_angle(last_pos.x, last_pos.z, next.x, next.z);
         last_pos   = next;
@@ -1153,7 +1163,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
     // POST-PROCESSING: MULTI-SNAP
     // =========================================================================
     if (uspech && start_part_idx > 0 && false) {
-        printf(GREEN "        uspech && start_part_idx > 0, roadpoints_len=%d, roadparts_len=%d\n" RESET, roadpoints_len, roadparts_len);
+        rprintf(GREEN "        uspech && start_part_idx > 0, roadpoints_len=%d, roadparts_len=%d\n" RESET, roadpoints_len, roadparts_len);
         const float SNAP_THRESHOLD = roadpart_size * 1.5f;
         const float ENDPOINT_EPS = 5.0f;
         const int initial_old_parts_count = start_part_idx;
@@ -1226,7 +1236,7 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
                     roadpoints[junction_node_idx].y = best_cp.z;
                     roadpoints[junction_node_idx].h = best_cp.y;
                     #ifdef ROAD_LOGGING
-                    printf(BLUE "        added junction point %d at %d,%d,%d\n" RESET, junction_node_idx, (int)best_cp.x, (int)best_cp.y, (int)best_cp.z);
+                    rprintf(BLUE "        added junction point %d at %d,%d,%d\n" RESET, junction_node_idx, (int)best_cp.x, (int)best_cp.y, (int)best_cp.z);
                     #endif
                     roadpoints_len++;
 
@@ -1278,9 +1288,9 @@ bool gggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size
     }
 
     if (uspech){
-        printf(GREEN "        returning with uspech true\n");
+        rprintf(GREEN "        returning with uspech true\n");
     } else {
-        printf(RED "        returning with uspech false\n");
+        rprintf(RED "        returning with uspech false\n");
     }
     return uspech;
 }
@@ -1312,7 +1322,7 @@ void gen_road_2(Vec3 start, Vec3 end, float width, float roadpart_size,
     int est_segments = (int)ceilf(total_dist / roadpart_size);
     int est_depth = (total_dist > roadpart_size) ? (int)ceilf(log2f(total_dist / roadpart_size)) : 0;
     if (yap){
-    printf("[gen_road_2] START: dist=%.1f, roadpart_size=%.1f, odhad segmentu=%d, odhad hloubky=%d (max=%d)\n",
+    rprintf("[gen_road_2] START: dist=%.1f, roadpart_size=%.1f, odhad segmentu=%d, odhad hloubky=%d (max=%d)\n",
            total_dist, roadpart_size, est_segments, est_depth, MAX_DEPTH);
     }
     std::vector<Vec3> path;
@@ -1398,13 +1408,13 @@ void gen_road_2(Vec3 start, Vec3 end, float width, float roadpart_size,
         major_road_points.push_back(mep);
     if (yap){
 
-    printf("[gen_road_2] HOTOVO: vygenerovano %zu bodu (%zu useku), deleni=%d, dotazu na vysku=%d%s\n",
+    rprintf("[gen_road_2] HOTOVO: vygenerovano %zu bodu (%zu useku), deleni=%d, dotazu na vysku=%d%s\n",
            path.size(), path.size() - 1, subdivide_calls, height_queries,
            hit_max_depth ? " [POZOR: dosazen MAX_DEPTH!]" : "");
     }
 }
 bool ggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size, float w1, float w2, float w3, float w4, float min_relative_angle_score, float max_height_diff, float min_ang_score, int angle_attempts, int beam_width, int lookahead) {
-    printf(WHITE BG_BLUE "ggen_road: start=(%.2f, %.2f, %.2f), end=(%.2f, %.2f, %.2f), width=%.2f, roadpart_size=%.2f" RESET "\n",
+    rprintf(WHITE BG_BLUE "ggen_road: start=(%.2f, %.2f, %.2f), end=(%.2f, %.2f, %.2f), width=%.2f, roadpart_size=%.2f" RESET "\n",
            road_start.x, road_start.y, road_start.z,
            road_end.x, road_end.y, road_end.z,
            width, roadpart_size);
@@ -1413,24 +1423,24 @@ bool ggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size,
 
     if (!gggen_road(road_start, road_end, width, roadpart_size, w1, w2, w3, w4, min_relative_angle_score, max_height_diff, min_ang_score, angle_attempts, beam_width, lookahead, true)){
         uspech=false;
-        printf(RED"    ggen road failed\n");
+        rprintf(RED"    ggen road failed\n");
     } else {
         int p2=get_roadpoint_at(road_end, 1.0f);
         if (p2==-1){
-            printf(RED"    road_end not found in roadpoints\n");
+            rprintf(RED"    road_end not found in roadpoints\n");
             uspech=false;
         } else if (!can_reach_roadpoint(orig_roadpoints_len,p2)){
-            printf(BLUE"    couldnt reach, trying height thing...\n");
+            rprintf(BLUE"    couldnt reach, trying height thing...\n");
             if (!gggen_road(road_start, road_end, width, roadpart_size, w1, w2, w3, w4, min_relative_angle_score, max_height_diff, min_ang_score, angle_attempts, beam_width, lookahead, true)){
                 uspech=false;
-                printf(RED"    ggen road failed\n");
+                rprintf(RED"    ggen road failed\n");
             } else {
                 int p22=get_roadpoint_at(road_end, 1.0f);
                 if (p22==-1){
-                    printf(RED"    road_end not found in roadpoints again\n");
+                    rprintf(RED"    road_end not found in roadpoints again\n");
                     uspech=false;
                 } else if (!can_reach_roadpoint(orig_roadpoints_len,p22)){
-                    printf(RED"    couldnt reach again\n");
+                    rprintf(RED"    couldnt reach again\n");
                     uspech=false;
                 }
             }
@@ -1439,7 +1449,7 @@ bool ggen_road(Vec3 road_start, Vec3 road_end, float width, float roadpart_size,
     if (uspech){
         snap_road_from_index(orig_roadpoints_len+1, roadpart_size*0.8f);
     }
-    printf(YELLOW"    ggen_road returning uspech=%d\n" RESET, uspech);
+    rprintf(YELLOW"    ggen_road returning uspech=%d\n" RESET, uspech);
     return uspech;
 }
 bool make_objizdka_ending(int start_point_idx, Vec3 road_end, float width = 15.0f) {
@@ -1512,7 +1522,7 @@ bool make_objizdka_ending(int start_point_idx, Vec3 road_end, float width = 15.0
         if (seg1_ok){
             int p2=get_roadpoint_at(midpoint, 1.0f);
             if (p2==-1){
-                printf("road_end not found in roadpoints\n");
+                rprintf("road_end not found in roadpoints\n");
                 seg1_ok=false;
             } else if (!can_reach_roadpoint(initial_parts_len,p2)){
                 seg1_ok=false;
@@ -1531,7 +1541,7 @@ bool make_objizdka_ending(int start_point_idx, Vec3 road_end, float width = 15.0
                 int p2=get_roadpoint_at(midpoint, 1.0f);
                 int p3=get_roadpoint_at(road_end, 1.0f);
                 if (p2==-1 || p3==-1){
-                    printf("road_end not found in roadpoints\n");
+                    rprintf("road_end not found in roadpoints\n");
                     seg2_ok=false;
                 } else if (!can_reach_roadpoint(p3,p2)){
                     seg2_ok=false;
@@ -1552,10 +1562,10 @@ bool make_objizdka_ending(int start_point_idx, Vec3 road_end, float width = 15.0
     return false;
 }
 void make_serpentine(int start_point_idx, Vec3 road_end, float width = 15.0f) {
-    printf(RESET YELLOW"        make_serpentine: start_point_idx=%d, road_end=(%.2f, %.2f, %.2f), width=%.2f\n",
+    rprintf(RESET YELLOW"        make_serpentine: start_point_idx=%d, road_end=(%.2f, %.2f, %.2f), width=%.2f\n",
            start_point_idx, road_end.x, road_end.y, road_end.z, width);
     if (start_point_idx < 0 || start_point_idx >= roadpoints_len) return;
-    printf(GREEN"        will continue make serpentine\n" RESET);
+    rprintf(GREEN"        will continue make serpentine\n" RESET);
     // Nespokojenost s narrowing přetypováním - ošetřeno explicitním (float)
     Vec3 start_pos = {
         (float)roadpoints[start_point_idx].x,
@@ -1626,7 +1636,7 @@ void make_serpentine(int start_point_idx, Vec3 road_end, float width = 15.0f) {
 
         prev_point_idx = new_point_idx;
     }
-    printf("        made serpentines with %d turns and %d roadparts\n", num_turns, total_steps);
+    rprintf("        made serpentines with %d turns and %d roadparts\n", num_turns, total_steps);
 }
 void make_ggen_ending(int start_idx, Vec3 end){
     // if (!make_objizdka_ending(start_idx,end)){
@@ -1683,7 +1693,7 @@ bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate=f
                 Vec3 best_pos = {(float)roadpoints[best_idx].x, (float)roadpoints[best_idx].h, (float)roadpoints[best_idx].y};
 
                 if (can_make_ending(best_pos, road_end)) {
-                    printf("Fallback: Orezavam slepy konec za bodem %d (%d, %d) a dokoncuji silnici.\n", best_idx, (int)roadpoints[best_idx].x, (int)roadpoints[best_idx].y);
+                    rprintf("Fallback: Orezavam slepy konec za bodem %d (%d, %d) a dokoncuji silnici.\n", best_idx, (int)roadpoints[best_idx].x, (int)roadpoints[best_idx].y);
 
                     // OŘEZÁNÍ: Smažeme všechny díly silnice (roadparts), které vedly ZA bod best_idx
                     int valid_parts_len = start_part_idx;
@@ -1716,7 +1726,7 @@ bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate=f
         Vec2 mep={road_end.x, road_end.z};
         major_road_points.push_back(msp);
         major_road_points.push_back(mep);
-        printf("[gen road] generated road from %d, %d to %d, %d and made %d roadparts\n", (int)road_start.x, (int)road_start.z, (int)road_end.x, (int)road_end.z, roadparts_len-orig_roadparts_len);
+        rprintf("[gen road] generated road from %d, %d to %d, %d and made %d roadparts\n", (int)road_start.x, (int)road_start.z, (int)road_end.x, (int)road_end.z, roadparts_len-orig_roadparts_len);
         int end_part_idx = (int)roadparts.size();
         limit_road_incline(start_part_idx, end_part_idx, 0.1f); // max sklon 0.5 = 26.565°
 
@@ -1744,7 +1754,7 @@ bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate=f
         Vec3 p1={(float)roadpoints[p.p1].x,(float)roadpoints[p.p1].h,(float)roadpoints[p.p1].y};
         Vec3 p2={(float)roadpoints[p.p2].x,(float)roadpoints[p.p2].h,(float)roadpoints[p.p2].y};
         if (get_dist(p1,p2)>roadpart_size*3.0f){
-            printf("roadpart too long: %d,%d to %d,%d, dist=%f, index: %d\n",(int)p1.x,(int)p1.z,(int)p2.x,(int)p2.z,get_dist(p1,p2), index);
+            rprintf("roadpart too long: %d,%d to %d,%d, dist=%f, index: %d\n",(int)p1.x,(int)p1.z,(int)p2.x,(int)p2.z,get_dist(p1,p2), index);
             p.p1=0;
             p.p2=0;
         }
@@ -1753,12 +1763,12 @@ bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate=f
     index=0;
     for (auto&p:roadpoints){
         if (p.h==0.0f){
-            printf("point number %d is at y=0.0f\n", index);
+            rprintf("point number %d is at y=0.0f\n", index);
         }else if (p.h<5.0f){
-            printf("point number %d is at y<5.0f\n", index);
+            rprintf("point number %d is at y<5.0f\n", index);
         }
         #ifdef ROAD_LOGGING
-        printf(YELLOW "point number %d is at x=%d, y=%f, z=%d\n" RESET, index, p.x, p.h, p.y);
+        rprintf(YELLOW "point number %d is at x=%d, y=%f, z=%d\n" RESET, index, p.x, p.h, p.y);
         #endif
         index++;
     }

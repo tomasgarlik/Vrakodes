@@ -736,17 +736,14 @@ int load_texture(char *filename)
 }
 GLuint load_texture_PNG(char *filename)
 {
-    // 1. Use IMG_Load instead of SDL_LoadBMP
     SDL_Surface *temp = IMG_Load(filename);
     if (!temp) {
         printf("Error loading texture %s: %s\n", filename, IMG_GetError());
         return 0;
     }
 
-    // 2. Convert to a guaranteed RGBA format
-    // This ensures that even if the PNG is 8-bit or RGB, OpenGL gets 32-bit RGBA
     SDL_Surface *tex = SDL_ConvertSurfaceFormat(temp, SDL_PIXELFORMAT_RGBA32, 0);
-    SDL_FreeSurface(temp); 
+    SDL_FreeSurface(temp);
 
     if (!tex) return 0;
 
@@ -754,14 +751,20 @@ GLuint load_texture_PNG(char *filename)
     glGenTextures(1, &texture);
     glBindTexture(GL_TEXTURE_2D, texture);
 
-    // 3. Upload as GL_RGBA
-    // Note: SDL_PIXELFORMAT_RGBA32 usually maps to GL_RGBA on most systems
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, tex->w, tex->h, 0, GL_RGBA, GL_UNSIGNED_BYTE, tex->pixels);
 
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    // Vygenerování mipmap
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 3); // zkus 2 nebo 3
+    glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_LOD_BIAS, -1.0f); // zkus -0.5f až -1.5f
+    // MIN_FILTER musí používat mipmapy, MAG_FILTER zůstává GL_LINEAR
+    // glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_TEXTURE_MIN_FILTER);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT); // X osa se opakuje (dokola)
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT); // X osa se opakuje (dokola)
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+
+
     SDL_FreeSurface(tex);
 
     return texture;
@@ -945,6 +948,8 @@ void load_objects(){
     objects.push_back(load_obj("assets/objects/klady.obj", "assets/objects/vegetation/trees/tree.png"));
     objects.push_back(load_obj("assets/objects/vegetation/bushes/smallbush.obj", "assets/objects/vegetation/bushes/smallbush.png", true));
     objects.push_back(load_obj("assets/objects/vegetation/bushes/kopriva.obj", "assets/objects/vegetation/bushes/kopriva.png",true));
+    objects.push_back(load_obj("assets/objects/retarder.obj", "assets/objects/textures/retarder.png",true));
+    objects.push_back(load_obj("assets/objects/vegetation/bushes/kopriva.obj", "assets/objects/vegetation/bushes/deadbush.png",true));
     lqobjects.push_back(load_obj("assets/objects/vegetation/trees/tree_lowpoly.obj", "assets/objects/vegetation/trees/tree_lowpoly.png"));
     lqobjects.push_back(load_obj("assets/objects/chaloupka.obj", "assets/objects/textures/chaloupka.png"));
     lqobjects.push_back(load_obj("assets/objects/vegetation/trees/hightree_lowpoly.obj", "assets/objects/vegetation/trees/hightree.png"));
@@ -952,6 +957,9 @@ void load_objects(){
     lqobjects.push_back(load_obj("assets/objects/klady_lowpoly.obj", "assets/objects/vegetation/trees/tree.png"));
     lqobjects.push_back(load_obj("assets/objects/vegetation/bushes/smallbush_lowpoly.obj", "assets/objects/vegetation/bushes/smallbush.png",true));
     lqobjects.push_back(load_obj("assets/objects/vegetation/bushes/smallbush_lowpoly.obj", "assets/objects/vegetation/bushes/kopriva.png",true));
+    lqobjects.push_back(load_obj("assets/objects/retarder_lowpoly.obj", "assets/objects/textures/retarder.png",true));
+    lqobjects.push_back(load_obj("assets/objects/vegetation/bushes/smallbush_lowpoly.obj", "assets/objects/vegetation/bushes/deadbush.png",true));
+
 
 
     printf("loaded objects succesfully\n");

@@ -1244,6 +1244,13 @@ if (render_imgui && menu_type==MENU_TYPE_PAUSE){
                 }
                 ImGui::EndMenu();
             }
+            if (ImGui::BeginMenu("Motion amplification")) {
+                ImGui::Checkbox("Motion amplification", &debug.enable_motion_amp);
+                if (debug.enable_motion_amp){
+                    ImGui::SliderFloat("Multiplyer", &debug.motion_amp, 1.0f, 100.0f);
+                }
+                ImGui::EndMenu();
+            }
             ImGui::EndMenu();
         }
         static bool show_step_simulation_benchmark=false;
@@ -1257,6 +1264,36 @@ if (render_imgui && menu_type==MENU_TYPE_PAUSE){
                 ImGui::EndMenu();
             }
             
+            ImGui::EndMenu();
+        }
+        if (ImGui::BeginMenu("Effects")){
+            ImGui::Checkbox("Effects", &post_process_fx.show_fx);
+            if (post_process_fx.show_fx){
+                if (ImGui::BeginMenu("Drugs")) {
+                    ImGui::SliderFloat("Alcohol", &post_process_fx.drunk_intensity, 0.0f, MAX_PROMILE, "%.2f ‰");
+                    ImGui::SliderFloat("LSD", &post_process_fx.lsd_amount, 0.0f, 250.0f, "%.0f µg");
+                    ImGui::SliderFloat("THC", &post_process_fx.thc_amount, 0.0f, 50.0f, "%.1f mg");
+                    ImGui::SliderFloat("Stimulants (Kokain, Pervitin)", &post_process_fx.stimulant_amount, 0.0f, 150.0f, "%.1f mg");
+                    ImGui::SliderFloat("Opium", &post_process_fx.sedative_amount, 0.0f, 200.0f, "%.1f mg");
+                    ImGui::SliderFloat("Ketamin", &post_process_fx.dissociative_amount, 0.0f, 200.0f, "%.1f mg");
+                    ImGui::SliderFloat("Deliriant", &post_process_fx.deliriant_amount, 0.0f, 100.0f, "%.1f mg");
+                    ImGui::EndMenu();
+                }
+                if (ImGui::BeginMenu("Eye defects")) {
+                    ImGui::SliderFloat("myopia", &post_process_fx.myopia, 0.0f, 2.0f);
+                    ImGui::SliderFloat("hyperopia", &post_process_fx.hyperopia, 0.0f, 2.0f);
+                    ImGui::SliderFloat("astigmatism", &post_process_fx.astigmatism, 0.0f, 1.0f);
+                    ImGui::SliderFloat("astigmatism angle", &post_process_fx.astigmatism_deg, 0.0f, 180.0f);
+                    ImGui::EndMenu();
+                }
+                if (ImGui::BeginMenu("Colourblindness")) {
+                    ImGui::SliderFloat("protanopia", &post_process_fx.protanopia, 0.0f, 1.0f);
+                    ImGui::SliderFloat("deuteranopia", &post_process_fx.deuteranopia, 0.0f, 1.0f);
+                    ImGui::SliderFloat("tritanopia", &post_process_fx.tritanopia, 0.0f, 1.0f);
+                    ImGui::SliderFloat("achromatopsia", &post_process_fx.achromatopsia, 0.0f, 1.0f);
+                    ImGui::EndMenu();
+                }
+            }
             ImGui::EndMenu();
         }
         if (show_step_simulation_benchmark){

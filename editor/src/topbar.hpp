@@ -197,3 +197,9 @@ show_icj = {
     .xpos=1360,
     .checked=true
 };
+show_nonicj = {
+    .title=createTextTexture(renderer, "nonICJ"),
+    .ypos=45,
+    .xpos=1360,
+    .checked=true
+};

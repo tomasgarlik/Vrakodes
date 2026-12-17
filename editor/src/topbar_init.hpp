@@ -25,4 +25,5 @@ checkbox self_collide;
 checkbox snap;
 checkbox xray;
 checkbox show_icj;
+checkbox show_nonicj;
 checkbox hide_all;

@@ -4,6 +4,7 @@
 #include <SDL_video.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <limits>
 #include <vector>
 #include <cstdio>
 #include <cstring>
@@ -363,6 +364,7 @@ void reset_vehicle(cardata& car){
         car.faces[i].vertices[0]=0;
         car.faces[i].vertices[1]=0;
         car.faces[i].vertices[2]=0;
+        car.debug_last_poses[i]={0.0f,0.0f,0.0f};
     }
     for (int i=0;i<MAX_WHEELS;i++){
         car.wheels[i]={};
@@ -493,6 +495,56 @@ void calculate_car_deformation_1(cardata& car) {
                     vv.height_offset = 0.0f;
                     continue;
                 }
+
+                auto has_stable_triangle = [&](int a, int b, int c) {
+                    Vec3 A = {car.points[a].x, car.points[a].y, car.points[a].z};
+                    Vec3 B = {car.points[b].x, car.points[b].y, car.points[b].z};
+                    Vec3 C = {car.points[c].x, car.points[c].y, car.points[c].z};
+                    Vec3 edge1 = sub(B, A);
+                    Vec3 edge2 = sub(C, A);
+                    float d00 = dot(edge1, edge1);
+                    float d01 = dot(edge1, edge2);
+                    float d11 = dot(edge2, edge2);
+                    float denom = d00 * d11 - d01 * d01;
+                    return d00 > 1e-12f && d11 > 1e-12f &&
+                           denom > 1e-6f * d00 * d11;
+                };
+
+                bool stable_triangle = has_stable_triangle(bestIdx[0], bestIdx[1], bestIdx[2]);
+                if (!stable_triangle) {
+                    int fallbackIdx[3] = {-1, -1, -1};
+                    float bestScore = std::numeric_limits<float>::max();
+                    for (int a = 0; a < car.points_count; a++) {
+                        if (car.points[a].group != j) continue;
+                        for (int b = a + 1; b < car.points_count; b++) {
+                            if (car.points[b].group != j) continue;
+                            for (int c = b + 1; c < car.points_count; c++) {
+                                if (car.points[c].group != j ||
+                                    !has_stable_triangle(a, b, c)) continue;
+
+                                Vec3 A = {car.points[a].x, car.points[a].y, car.points[a].z};
+                                Vec3 B = {car.points[b].x, car.points[b].y, car.points[b].z};
+                                Vec3 C = {car.points[c].x, car.points[c].y, car.points[c].z};
+                                float score = lengthSq(sub(vPos, A)) +
+                                              lengthSq(sub(vPos, B)) +
+                                              lengthSq(sub(vPos, C));
+                                if (score < bestScore) {
+                                    bestScore = score;
+                                    fallbackIdx[0] = a;
+                                    fallbackIdx[1] = b;
+                                    fallbackIdx[2] = c;
+                                }
+                            }
+                        }
+                    }
+                    if (fallbackIdx[0] != -1) {
+                        bestIdx[0] = fallbackIdx[0];
+                        bestIdx[1] = fallbackIdx[1];
+                        bestIdx[2] = fallbackIdx[2];
+                        stable_triangle = true;
+                    }
+                }
+
                 vv.fyz_ref_points[0] = bestIdx[0];
                 vv.fyz_ref_points[1] = bestIdx[1];
                 vv.fyz_ref_points[2] = bestIdx[2];
@@ -510,9 +562,15 @@ void calculate_car_deformation_1(cardata& car) {
                 float d21 = dot(v2, v1);
                 float denom = d00 * d11 - d01 * d01;
 
-                vv.weights[1] = (d11 * d20 - d01 * d21) / denom;
-                vv.weights[2] = (d00 * d21 - d01 * d20) / denom;
-                vv.weights[0] = 1.0f - vv.weights[1] - vv.weights[2];
+                if (stable_triangle) {
+                    vv.weights[1] = (d11 * d20 - d01 * d21) / denom;
+                    vv.weights[2] = (d00 * d21 - d01 * d20) / denom;
+                    vv.weights[0] = 1.0f - vv.weights[1] - vv.weights[2];
+                } else {
+                    vv.weights[0] = 0.33f;
+                    vv.weights[1] = 0.33f;
+                    vv.weights[2] = 0.34f;
+                }
 
                 // 3. Výpočet height_offset (vzdálenost od roviny ABC)
                 Vec3 normal = normalize(cross(v0, v1));

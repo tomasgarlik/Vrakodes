@@ -148,7 +148,214 @@ void main() {
     color = vec4(aces_tonemap(hdr * exposure), 1.0);
 }
 )";
+static const char* effect_post_process_shader = R"(
+#version 330 core
+in vec2 uv;
+out vec4 FragColor;
 
+uniform sampler2D hdrBuffer;
+uniform sampler2D depthBuffer;
+uniform float exposure;
+uniform float time;
+
+// Pohyb, zkreslení a stopy
+uniform float swayAmp;
+uniform float doubleVision;
+uniform float jitterAmp;
+uniform float lensWarp;
+uniform float frameAlpha;
+
+// Oční vady
+uniform float nearPlane;
+uniform float farPlane;
+uniform float myopia;
+uniform float hyperopia;
+uniform float astigmatism;
+uniform float astigmatismAngle;
+
+// Barvy a překryvy
+uniform mat3 colorMatrix;
+uniform float waveAmp;
+uniform float tunnelVignette;
+uniform float eyelidClose;
+uniform float grainAmp;
+
+vec3 aces_tonemap(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x*(a*x+b))/(x*(c*x+d)+e), 0.0, 1.0);
+}
+
+float getDistanceMeters(vec2 texUV) {
+    float z = texture(depthBuffer, texUV).r * 2.0 - 1.0;
+    return (2.0 * nearPlane * farPlane) / (farPlane + nearPlane - z * (farPlane - nearPlane));
+}
+
+vec3 hueShift(vec3 col, float angle) {
+    const vec3 k = vec3(0.57735, 0.57735, 0.57735);
+    float cosA = cos(angle);
+    return col * cosA + cross(k, col) * sin(angle) + k * dot(k, col) * (1.0 - cosA);
+}
+
+vec3 sampleSceneHDR(vec2 sampleUv) {
+    if (myopia <= 0.001 && hyperopia <= 0.001 && astigmatism <= 0.001) {
+        return texture(hdrBuffer, sampleUv).rgb;
+    }
+
+    float dist = getDistanceMeters(sampleUv);
+    float blurNear = clamp((2.5 - dist) / 2.5, 0.0, 1.0) * hyperopia;
+    float blurFar  = clamp((dist - 3.0) / 35.0, 0.0, 1.0) * myopia;
+    float radius   = (blurNear + blurFar) * 0.015;
+
+    float stretchX = radius + astigmatism * 0.018;
+    float stretchY = radius;
+
+    if (stretchX + stretchY <= 0.0005) {
+        return texture(hdrBuffer, sampleUv).rgb;
+    }
+
+    float c = cos(astigmatismAngle);
+    float s = sin(astigmatismAngle);
+    mat2 rot = mat2(c, -s, s, c);
+
+    vec3 sum = texture(hdrBuffer, sampleUv).rgb;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785398;
+        vec2 offset = vec2(cos(a) * stretchX, sin(a) * stretchY);
+        sum += texture(hdrBuffer, clamp(sampleUv + rot * offset, 0.001, 0.999)).rgb;
+    }
+    return sum / 9.0;
+}
+
+void main() {
+    vec2 baseUv = uv;
+
+    // 1A. Zkreslení perspektivy (rybí oko u THC / prohnutí hloubky u ketaminu)
+    if (abs(lensWarp) > 0.001) {
+        vec2 c = baseUv - 0.5;
+        float r2 = dot(c, c);
+        baseUv = clamp(0.5 + c * (1.0 + lensWarp * r2), 0.002, 0.998);
+    }
+
+    // 1B. Vysokofrekvenční mikrotřes (stimulanty / delirogeny)
+    if (jitterAmp > 0.001) {
+        vec2 jitter = vec2(
+            sin(time * 47.0) + cos(time * 71.0),
+            cos(time * 53.0) - sin(time * 67.0)
+        ) * (0.0025 * jitterAmp);
+        baseUv = clamp(baseUv + jitter, 0.002, 0.998);
+    }
+
+    // 1C. Pomalé bimbání a vlnění obrazu (alkohol / THC)
+    if (swayAmp > 0.001) {
+        float sw = clamp(swayAmp, 0.0, 1.5);
+        float swayAngle = (sin(time * 0.65) * 0.14 + sin(time * 0.37) * 0.06) * sw;
+        vec2 swayShift  = vec2(sin(time * 0.65) * 0.025, abs(sin(time * 0.65)) * 0.015) * sw;
+
+        float zoom = 1.0 - 0.14 * clamp(sw, 0.0, 1.2);
+        vec2 p = (baseUv - 0.5) * zoom;
+
+        float cs = cos(swayAngle);
+        float sn = sin(swayAngle);
+        vec2 tiltedUv = vec2(p.x * cs - p.y * sn, p.x * sn + p.y * cs) + 0.5 + swayShift;
+
+        vec2 wave = vec2(
+            sin(tiltedUv.y * 5.0 + time * 2.4) + 0.5 * cos(tiltedUv.x * 3.2 - time * 1.9),
+            cos(tiltedUv.x * 4.5 + time * 2.1) + 0.5 * sin(tiltedUv.y * 3.5 + time * 1.7)
+        ) * (0.011 * sw);
+
+        baseUv = clamp(tiltedUv + wave, 0.002, 0.998);
+    }
+
+    // 2. Čtení scény (oční vady + případné dvojité vidění u alkoholu)
+    vec3 hdr;
+    float dv = clamp(doubleVision, 0.0, 1.5);
+    float dvNorm = clamp(dv, 0.0, 1.0);
+
+    if (dv <= 0.001) {
+        hdr = sampleSceneHDR(baseUv);
+    } else {
+        vec2 ghostOffset = vec2(sin(time * 1.6) * 0.020, cos(time * 1.2) * 0.009) * dv;
+        float blur = 0.0035 * dv;
+        vec2 uvA = clamp(baseUv + ghostOffset, 0.002, 0.998);
+        vec2 uvB = clamp(baseUv - ghostOffset * 0.75, 0.002, 0.998);
+
+        if (myopia <= 0.001 && hyperopia <= 0.001 && astigmatism <= 0.001) {
+            vec3 s1 = texture(hdrBuffer, clamp(uvA + vec2( blur,  blur * 0.5), 0.001, 0.999)).rgb;
+            vec3 s2 = texture(hdrBuffer, clamp(uvA - vec2( blur,  blur * 0.5), 0.001, 0.999)).rgb;
+            vec3 s3 = texture(hdrBuffer, clamp(uvB + vec2(-blur,  blur * 0.5), 0.001, 0.999)).rgb;
+            vec3 s4 = texture(hdrBuffer, clamp(uvB - vec2(-blur,  blur * 0.5), 0.001, 0.999)).rgb;
+
+            vec3 mainCol  = vec3(s1.r, (s1.g + s2.g) * 0.5, s2.b);
+            vec3 ghostCol = (s3 + s4) * 0.5;
+            hdr = mix(mainCol, ghostCol, 0.45 * dvNorm);
+        } else {
+            vec3 cR = sampleSceneHDR(clamp(uvA + vec2( blur,  blur * 0.5), 0.001, 0.999));
+            vec3 cB = sampleSceneHDR(clamp(uvA - vec2( blur,  blur * 0.5), 0.001, 0.999));
+            vec3 mainCol  = vec3(cR.r, (cR.g + cB.g) * 0.5, cB.b);
+            vec3 ghostCol = sampleSceneHDR(uvB);
+            hdr = mix(mainCol, ghostCol, 0.45 * dvNorm);
+        }
+
+        // Vyblednutí barev u alkoholu
+        float luma = dot(hdr, vec3(0.299, 0.587, 0.114));
+        hdr = mix(hdr, vec3(luma), 0.72 * dvNorm);
+    }
+
+    // 3. ACES tonemapping
+    vec3 mapped = aces_tonemap(hdr * exposure);
+
+    // 4. LSD duhové vlny (opravená amplituda nezávislá na délce běhu hry) + matice barev
+    if (waveAmp > 0.001) {
+        float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
+        float wavePattern = sin(time * 1.8 + baseUv.x * 5.0 + luma * 4.0)
+                          + cos(time * 1.3 - baseUv.y * 5.0);
+        float angle = waveAmp * 3.14159 * wavePattern;
+        mapped = hueShift(mapped, angle);
+    }
+    mapped = mapped * colorMatrix;
+
+    // 5A. Šum a periferní stíny (delirogeny / horečka)
+    if (grainAmp > 0.001) {
+        float noise = fract(sin(dot(uv * (fract(time) + 1.0), vec2(12.9898, 78.233))) * 43758.5453);
+        mapped += (noise - 0.5) * 0.25 * grainAmp;
+
+        float flicker = smoothstep(0.65, 1.0, sin(time * 7.3) * cos(time * 3.1)) * grainAmp;
+        float edgeDist = length(uv - 0.5);
+        mapped *= 1.0 - flicker * smoothstep(0.18, 0.55, edgeDist) * 0.85;
+    }
+
+    // 5B. Pulzující viněta alkoholu + tunelové vidění stimulantů
+    if (dvNorm > 0.001 || tunnelVignette > 0.001) {
+        vec2 centered = uv - 0.5;
+        float dist = dot(centered, centered);
+
+        if (dvNorm > 0.001) {
+            float vigPulse = 1.35 + 0.35 * sin(time * 1.2);
+            float vigAlc = 1.0 - smoothstep(0.12, 0.52, dist * vigPulse * dvNorm);
+            mapped *= mix(1.0, vigAlc, 0.85 * dvNorm);
+        }
+        if (tunnelVignette > 0.001) {
+            float vigStim = 1.0 - smoothstep(0.05, 0.34, dist * (0.6 + 1.4 * tunnelVignette));
+            mapped *= mix(1.0, vigStim, clamp(tunnelVignette, 0.0, 1.0));
+        }
+    }
+
+    // 5C. Zavírající se víčka / mikrospánky (opiáty / tlumivé léky / únava)
+    if (eyelidClose > 0.001) {
+        float blinkWave = pow(max(0.0, sin(time * 1.1 + sin(time * 0.4) * 1.5)), 6.0);
+        float lidHeight = clamp(eyelidClose * 0.32 + eyelidClose * blinkWave * 0.82, 0.0, 1.15);
+        float distY = abs(uv.y - 0.5) * 2.0;
+        float eyelidMask = 1.0 - smoothstep(1.0 - lidHeight - 0.12, 1.0 - lidHeight + 0.02, distY);
+        mapped *= eyelidMask;
+    }
+
+    FragColor = vec4(clamp(mapped, 0.0, 1.0), frameAlpha);
+}
+)";
 // =============================================================================
 // SHADERS — DEPTH / HUD / SKYBOX / QUAD
 // =============================================================================

@@ -882,17 +882,31 @@ inline OBBHit query_OBB_collision(float px, float py, float pz, float x_shift, f
     float world_x = px + x_shift;
     float world_z = pz + z_shift;
 
-    int center_chx = (int)(world_x / CHUNK_SIZE);
-    int center_chz = (int)(world_z / CHUNK_SIZE);
+    constexpr int SUBS_PER_CHUNK = CHUNK_SIZE / OBB_SUBCHUNK_FRACTION;
+    int MAX_SUBS = CHUNKS_SIZE * SUBS_PER_CHUNK;
 
-    for (int chz = center_chz - 1; chz <= center_chz + 1; chz++) {
-        for (int chx = center_chx - 1; chx <= center_chx + 1; chx++) {
-            if (chx < 0 || chz < 0 || chx >= CHUNKS_SIZE || chz >= CHUNKS_SIZE) continue;
+    // Globální index subchunku (velikost jednoho subchunku je OBB_SUBCHUNK_FRACTION)
+    int center_gx = (int)floorf(world_x / (float)OBB_SUBCHUNK_FRACTION);
+    int center_gz = (int)floorf(world_z / (float)OBB_SUBCHUNK_FRACTION);
+
+    for (int gz = center_gz - 1; gz <= center_gz + 1; gz++) {
+        if (gz < 0 || gz >= MAX_SUBS) continue;
+        int chz   = gz / SUBS_PER_CHUNK;
+        int sub_z = gz % SUBS_PER_CHUNK;
+
+        for (int gx = center_gx - 1; gx <= center_gx + 1; gx++) {
+            if (gx < 0 || gx >= MAX_SUBS) continue;
+            int chx   = gx / SUBS_PER_CHUNK;
+            int sub_x = gx % SUBS_PER_CHUNK;
+
             chunk* target = chunks[chz][chx];
             if (!target) continue;
 
-            for (int i = 0; i < target->collision_boxes_count; i++) {
-                const collision_box& b = target->collision_boxes[i];
+            // Zkontroluj případně názvy polí v obb_subchunk (boxes / box_count)
+            const obb_subchunk& sub = target->obb_subchunks[sub_z][sub_x];
+
+            for (int i = 0; i < sub.collision_boxes.size(); i++) {
+                const collision_box& b = sub.collision_boxes[i];
 
                 // 1. RELATIVE POSITION + EARLY EXIT (Sféra)
                 float dx = world_x - b.cx;
@@ -1131,6 +1145,15 @@ void step_simulation(float dt, bool only_one_step=false) {
         debt=dt-(flotel)(simulation_steps*collision_skip_rate)*step_dt;
     }
     if (simulation_steps==0){return;}
+    if (debug.enable_motion_amp){ //is ran here to ensure it running only when fysics steps are being made
+        for (int meh = 0; meh < (int)cars.size(); meh++) {
+            for (int i=0;i<MAX_PARTS;i++){
+                cars[meh].debug_last_poses[i].x=cars[meh].points[i].x;
+                cars[meh].debug_last_poses[i].y=cars[meh].points[i].y;
+                cars[meh].debug_last_poses[i].z=cars[meh].points[i].z;
+            }
+        }
+    }
     for (l=0;l<simulation_steps;l++){
         if ((int)cars.size() >= 3) {
             int worker_count = std::min((int)cars.size(), max_simulation_threads);
@@ -1258,13 +1281,21 @@ void update_collision_box(collision_box& b) {
 }
 void init_collision_boxes() {
     printf("init collision boxes\n");
+    constexpr int SUBS_PER_CHUNK = CHUNK_SIZE / OBB_SUBCHUNK_FRACTION;
+
     for (int cz = 0; cz < CHUNKS_SIZE; cz++) {
         for (int cx = 0; cx < CHUNKS_SIZE; cx++) {
             chunk* c = chunks[cz][cx];
             if (c == NULL) continue;
 
-            for (int i = 0; i < c->collision_boxes_count; i++) {
-                update_collision_box(c->collision_boxes[i]);
+            for (int sz = 0; sz < SUBS_PER_CHUNK; sz++) {
+                for (int sx = 0; sx < SUBS_PER_CHUNK; sx++) {
+                    obb_subchunk& sub = c->obb_subchunks[sz][sx];
+
+                    for (int i = 0; i < sub.collision_boxes.size(); i++) {
+                        update_collision_box(sub.collision_boxes[i]);
+                    }
+                }
             }
         }
     }

@@ -32,6 +32,186 @@
 void toggle_strain_display_mode();
 void change_selected_skin(int direction);
 
+// === Efekt opilosti v ovládání (zpoždění řízení/plynu/brzdy + občasné kývání) ===
+struct DrunkInputEvent {
+	Uint32 apply_ms;
+	int value;
+};
+
+struct DrunkDelayQueue {
+	static const int CAP = 64;
+	DrunkInputEvent events[CAP];
+	int head = 0, tail = 0, count = 0;
+	int last_raw = 0;
+	int delayed = 0;
+
+	void reset(int val) {
+		head = tail = count = 0;
+		last_raw = val;
+		delayed = val;
+	}
+
+	int update(int raw, Uint32 sim_ms, Uint32 delay_ms) {
+		if (raw != last_raw) {
+			last_raw = raw;
+			Uint32 target_ms = sim_ms + delay_ms;
+
+			// Zachovat pořadí i pokud drunk_intensity zrovna klesá
+			if (count > 0) {
+				int last_idx = (tail - 1 + CAP) % CAP;
+				if ((Sint32)(target_ms - events[last_idx].apply_ms) < 0) {
+					target_ms = events[last_idx].apply_ms;
+				}
+			}
+
+			if (count < CAP) {
+				events[tail].apply_ms = target_ms;
+				events[tail].value = raw;
+				tail = (tail + 1) % CAP;
+				count++;
+			} else {
+				delayed = events[head].value;
+				events[head].apply_ms = target_ms;
+				events[head].value = raw;
+				head = (head + 1) % CAP;
+				tail = head;
+			}
+		}
+
+		while (count > 0 && (Sint32)(sim_ms - events[head].apply_ms) >= 0) {
+			delayed = events[head].value;
+			head = (head + 1) % CAP;
+			count--;
+		}
+
+		return delayed;
+	}
+};
+
+static inline float drunk_rand01() {
+	return (float)rand() / (float)RAND_MAX;
+}
+
+static void update_drunk_inputs(bool fx_enabled, float promile_raw,
+                                int raw_steer_dir, bool raw_gas, bool raw_brake,
+                                int current_car, bool is_paused,
+                                int& out_steer_dir, bool& out_gas, bool& out_brake,
+                                float& out_sway_target, float& out_sway_delta) {
+	static bool was_active = false;
+	static DrunkDelayQueue steer_q;
+	static DrunkDelayQueue pedal_q;
+	static int last_car = -1;
+
+	static Uint32 last_tick_ms = 0;
+	static Uint32 sim_ms = 0;
+
+	static bool sway_active = false;
+	static float sway_timer = 0.0f;
+	static float sway_duration = 1.0f;
+	static float sway_amp = 0.0f;
+	static float sway_cooldown = 2.0f;
+	static float prev_sway = 0.0f;
+
+	int raw_pedals = (raw_gas ? 1 : 0) | (raw_brake ? 2 : 0);
+
+	// Když je fx.show_fx vypnuté nebo je hráč střízlivý, nic se nepočítá
+	if (!fx_enabled || promile_raw <= 0.05f) {
+		if (was_active) {
+			steer_q.reset(raw_steer_dir);
+			pedal_q.reset(raw_pedals);
+			last_tick_ms = 0;
+			sway_active = false;
+			sway_timer = 0.0f;
+			prev_sway = 0.0f;
+			sway_cooldown = 1.5f;
+			was_active = false;
+		}
+		out_steer_dir = raw_steer_dir;
+		out_gas = raw_gas;
+		out_brake = raw_brake;
+		out_sway_target = 0.0f;
+		out_sway_delta = 0.0f;
+		return;
+	}
+
+	// První snímek po zapnutí efektu nebo přepnutí auta (TAB) -> čistý start od aktuálních kláves
+	if (!was_active || current_car != last_car) {
+		steer_q.reset(raw_steer_dir);
+		pedal_q.reset(raw_pedals);
+		last_car = current_car;
+		last_tick_ms = SDL_GetTicks();
+		sway_active = false;
+		sway_timer = 0.0f;
+		prev_sway = 0.0f;
+		sway_cooldown = 1.5f;
+		was_active = true;
+
+		out_steer_dir = raw_steer_dir;
+		out_gas = raw_gas;
+		out_brake = raw_brake;
+		out_sway_target = 0.0f;
+		out_sway_delta = 0.0f;
+		return;
+	}
+
+	Uint32 now_tick = SDL_GetTicks();
+	Uint32 dt_ms = now_tick - last_tick_ms;
+	last_tick_ms = now_tick;
+	if (dt_ms > 100) dt_ms = 100; // ochrana při záseku / alt-tabu
+	float dt = (float)dt_ms * 0.001f;
+
+	if (!is_paused) {
+		sim_ms += dt_ms;
+	}
+
+	float promile = clamp(promile_raw, 0.0f, 5.0f);
+	// Zpoždění roste kvadraticky:
+	// 0.2‰ -> 13 ms, 0.5‰ -> 50 ms, 1.0‰ -> 155 ms, 1.5‰ -> 315 ms, 2.0‰ -> 530 ms, 2.5‰ -> 800 ms
+	Uint32 delay_ms = (Uint32)clamp(45.0f * promile + 110.0f * promile * promile, 0.0f, 1000.0f);
+
+	// --- 1) Zpoždění řízení i pedálů ---
+	out_steer_dir = steer_q.update(raw_steer_dir, sim_ms, delay_ms);
+	int delayed_pedals = pedal_q.update(raw_pedals, sim_ms, delay_ms);
+	out_gas = (delayed_pedals & 1) != 0;
+	out_brake = (delayed_pedals & 2) != 0;
+
+	// --- 2) Náhodné plynulé kývání volantu do stran ---
+	float sway_val = prev_sway;
+	if (!is_paused) {
+		if (!sway_active) {
+			sway_val = 0.0f;
+			sway_cooldown -= dt;
+			if (sway_cooldown <= 0.0f) {
+				sway_active = true;
+				sway_timer = 0.0f;
+				// Pomalejší, táhlejší ujetí z pruhu místo rychlého škubnutí (1.2 - 2.7 s)
+				sway_duration = 1.20f + drunk_rand01() * 1.50f;
+
+				// Kvadratická síla: 0.5‰ -> ~4°, 1.0‰ -> ~16°, 1.5‰ -> ~36°, 2.0‰ -> ~65°, 2.5‰ -> ~101°
+				float max_amp = clamp(promile * promile * 0.025f, 0.0f, 0.25f);
+
+				float dir_sign = (rand() % 2 == 0) ? 1.0f : -1.0f;
+				sway_amp = dir_sign * (0.4f + 0.6f * drunk_rand01()) * max_amp;
+			}
+		} else {
+			sway_timer += dt;
+			float p = sway_timer / sway_duration;
+			if (p >= 1.0f) {
+				sway_active = false;
+				sway_val = 0.0f;
+				// Delší pauzy u nízkých hodnot: 0.5‰ -> 3.9–9.0 s, 2.5‰ -> 1.4–3.2 s
+				float base_wait = clamp(7.5f - promile * 2.1f, 1.5f, 7.5f);
+				sway_cooldown = base_wait * (0.6f + drunk_rand01() * 0.8f);
+			} else {
+				sway_val = sway_amp * 0.5f * (1.0f - cosf(6.2831853f * p));
+			}
+		}
+	}
+
+	out_sway_target = sway_val;
+	out_sway_delta = sway_val - prev_sway;
+	prev_sway = sway_val;
+}
 void quit(int code)
 {
     SDL_Quit();
@@ -323,90 +503,117 @@ ImGuiIO& io = ImGui::GetIO();
 	const Uint8* keys = SDL_GetKeyboardState(NULL);
 
 	float step = steer_speed*2.0f/fps;
+	bool raw_gas = keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP];
+	bool raw_brake = keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN];
 
-if (keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]) {
-        cars[driving_car].engine_force = cars[driving_car].engine_power;
-		if (cars[driving_car].velocity<30.0f){
-			cars[driving_car].engine_force+=cars[driving_car].engine_force*(1.0f-(cars[driving_car].velocity/30.0f))*1.1f;
+	int raw_steer_dir = 0;
+	if (keys[SDL_SCANCODE_D] || (keys[SDL_SCANCODE_RIGHT] && !paused)) {
+		raw_steer_dir -= 1;
+	}
+	if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) {
+		raw_steer_dir += 1;
+	}
+
+	int steer_dir = raw_steer_dir;
+	bool gas_active = raw_gas;
+	bool brake_active = raw_brake;
+	float sway_target = 0.0f;
+	float sway_delta = 0.0f;
+
+	update_drunk_inputs(post_process_fx.show_fx, post_process_fx.drunk_intensity,
+	                    raw_steer_dir, raw_gas, raw_brake,
+	                    driving_car, paused,
+	                    steer_dir, gas_active, brake_active,
+	                    sway_target, sway_delta);
+
+	if (gas_active) {
+		cars[driving_car].engine_force = cars[driving_car].engine_power;
+		if (cars[driving_car].velocity < 30.0f) {
+			cars[driving_car].engine_force += cars[driving_car].engine_force * (1.0f - (cars[driving_car].velocity / 30.0f)) * 1.1f;
 		}
-        if (!last_time_gas){
-                audio_switch_to_sound2();
-                last_time_gas=true;
-        }
-} else {
-        if (last_time_gas){
-                audio_switch_to_sound1();
-                last_time_gas=false;
-        }
-        cars[driving_car].engine_force = 0.0f;
-}
-
-if (keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN]){
-        cars[driving_car].engine_force=-cars[driving_car].engine_power;
-}
-
-if (keys[SDL_SCANCODE_D]) {
-        cars[driving_car].volant_pos -= step;
-        steering=true;
-}
-if (keys[SDL_SCANCODE_RIGHT] && !paused) {
-        cars[driving_car].volant_pos -= step;
-        steering=true;
-}
-
-if (keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT]) {
-        cars[driving_car].volant_pos += step;
-        steering=true;
-}
-	if (keys[SDL_SCANCODE_F]) {
-		FOV=zoom_fov;
+		if (!last_time_gas) {
+			audio_switch_to_sound2();
+			last_time_gas = true;
+		}
 	} else {
-		FOV=default_fov;
-	}
-	if (!steering){
-		if (cars[driving_car].volant_pos>0.0f){
-			cars[driving_car].volant_pos -= step;
-		} else if (cars[driving_car].volant_pos<0.0f){
-			cars[driving_car].volant_pos += step;
+		if (last_time_gas) {
+			audio_switch_to_sound1();
+			last_time_gas = false;
 		}
+		cars[driving_car].engine_force = 0.0f;
 	}
-	if (cars.size()>=2){
-		cardata& c=(driving_car==1)?cars[0]:cars[1];
-		step = c.steer_speed*2.0f/fps;
-		if (keys[SDL_SCANCODE_I]) {
-			c.engine_force = c.engine_power;
-			if (!last_time_gas){
-				audio_switch_to_sound2();
-				last_time_gas=true;
-			}
+
+	if (brake_active) {
+		cars[driving_car].engine_force = -cars[driving_car].engine_power;
+	}
+
+	float& vp = cars[driving_car].volant_pos;
+	if (steer_dir != 0) {
+		steering = true;
+		bool turning_out = (vp * steer_dir >= 0.0f);
+		float active_step = turning_out ? (step * (0.35f + 1.3f * fabsf(vp))) : step;
+		vp += active_step * (float)steer_dir + sway_delta;
+	}
+
+	if (keys[SDL_SCANCODE_F]) {
+		FOV = zoom_fov;
+	} else {
+		FOV = default_fov;
+	}
+
+	if (!steering) {
+		float diff = sway_target - vp;
+		if (diff > step) {
+			vp += step;
+		} else if (diff < -step) {
+			vp -= step;
 		} else {
-			if (last_time_gas){
-				audio_switch_to_sound1();
-				last_time_gas=false;
-			}
-			c.engine_force = 0.0f;
+			vp = sway_target;
 		}
-		if (keys[SDL_SCANCODE_K]){
-			c.engine_force=-c.engine_power;
-		}
-		if (keys[SDL_SCANCODE_L]) {
-			c.volant_pos -= step;
-			steering=true;
-		}
-		if (keys[SDL_SCANCODE_J]) {
-			c.volant_pos += step;
-			steering=true;
-		}
-		if (!steering){
-			if (c.volant_pos>0.0f){
-				c.volant_pos -= step;
-			} else if (c.volant_pos<0.0f){
-				c.volant_pos += step;
-			}
-		}
-		c.volant_pos=clamp(c.volant_pos,-1.0f, 1.0f);
 	}
 	cars[driving_car].volant_pos=clamp(cars[driving_car].volant_pos,-1.0f, 1.0f);
+	if (cars.size() >= 2) {
+		cardata& c = (driving_car == 1) ? cars[0] : cars[1];
+		float c_step = c.steer_speed * 2.0f / fps;
+
+		if (keys[SDL_SCANCODE_I]) {
+			c.engine_force = c.engine_power;
+		} else {
+			c.engine_force = 0.0f;
+		}
+		if (keys[SDL_SCANCODE_K]) {
+			c.engine_force = -c.engine_power;
+		}
+
+		bool c_steering = false;
+		int c_steer_dir = 0;
+		if (keys[SDL_SCANCODE_L]) {
+			c_steer_dir -= 1;
+		}
+		if (keys[SDL_SCANCODE_J]) {
+			c_steer_dir += 1;
+		}
+
+		float& cvp = c.volant_pos;
+		if (c_steer_dir != 0) {
+			c_steering = true;
+			bool turning_out = (cvp * c_steer_dir >= 0.0f);
+			float active_step = turning_out ? (c_step * (0.35f + 1.3f * fabsf(cvp))) : c_step;
+			cvp += active_step * (float)c_steer_dir;
+		}
+
+		if (!c_steering) {
+			if (cvp > c_step) {
+				cvp -= c_step;
+			} else if (cvp < -c_step) {
+				cvp += c_step;
+			} else {
+				cvp = 0.0f;
+			}
+		}
+
+		c.volant_pos = clamp(c.volant_pos, -1.0f, 1.0f);
+	}
 	selected_car=clamp(selected_car,0,number_of_vehicles-1);
 
 

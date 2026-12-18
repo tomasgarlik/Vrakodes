@@ -331,7 +331,147 @@ void update_first_person_camera(
     float min_h = get_heightmap_height(x_pos, z_pos) + 0.2f;
     if (y_pos < min_h) y_pos = min_h;
 }
+static inline Vec3 get_volant_node_pos(const cardata& car, int idx) {
+    return { car.points[idx].x, car.points[idx].y, car.points[idx].z };
+}
 
+// Sestaví pravotočivou ortonormální bázi z p1 (spodek sloupku), p2 (střed volantu) a pRef (palubka)
+static bool build_volant_basis(
+    const Vec3& p_base,
+    const Vec3& p_hub,
+    const Vec3& p_ref,
+    Vec3& out_right,
+    Vec3& out_up,
+    Vec3& out_axis
+) {
+    Vec3 axis = { p_hub.x - p_base.x, p_hub.y - p_base.y, p_hub.z - p_base.z };
+    float axis_len_sq = axis.x * axis.x + axis.y * axis.y + axis.z * axis.z;
+    if (axis_len_sq < 1e-6f) return false;
+    float inv_axis_len = 1.0f / sqrtf(axis_len_sq);
+    axis.x *= inv_axis_len;
+    axis.y *= inv_axis_len;
+    axis.z *= inv_axis_len;
+
+    // Odečte složku rovnoběžnou s osou hřídele (Gram-Schmidt), aby posun pRef dopředu/dozadu netočil volantem
+    Vec3 ref = { p_ref.x - p_hub.x, p_ref.y - p_hub.y, p_ref.z - p_hub.z };
+    float proj = ref.x * axis.x + ref.y * axis.y + ref.z * axis.z;
+    Vec3 up = {
+        ref.x - axis.x * proj,
+        ref.y - axis.y * proj,
+        ref.z - axis.z * proj
+    };
+    float up_len_sq = up.x * up.x + up.y * up.y + up.z * up.z;
+    if (up_len_sq < 1e-6f) return false;
+    float inv_up_len = 1.0f / sqrtf(up_len_sq);
+    up.x *= inv_up_len;
+    up.y *= inv_up_len;
+    up.z *= inv_up_len;
+
+    out_right = vec3_normalize(vec3_cross(up, axis));
+    out_up    = up;
+    out_axis  = axis;
+    return true;
+}
+void init_car_volant(cardata& car) {
+    if (!car.volant.exists) return;
+
+    int count = car.volant.vertex_last - car.volant.vertex_first + 1;
+    if (car.volant.vertex_last <= car.volant.vertex_first || count <= 1) {
+        printf("[VOLANT INIT] Mesh volantu neni nacteny! range=[%d..%d]\n",
+               car.volant.vertex_first, car.volant.vertex_last);
+        car.volant.exists = false;
+        return;
+    }
+
+    Vec3 p1   = get_volant_node_pos(car, car.volant.p1);   // spodek sloupku
+    Vec3 p2   = get_volant_node_pos(car, car.volant.p2);   // střed náboje volantu (pivot)
+    Vec3 pRef = get_volant_node_pos(car, car.volant.pRef); // referenční uzel na palubce
+
+    Vec3 right0, up0, axis0;
+    if (!build_volant_basis(p1, p2, pRef, right0, up0, axis0)) {
+        printf("[VOLANT INIT] Degenerate volant nodes (p1=%d, p2=%d, pRef=%d)!\n",
+               car.volant.p1, car.volant.p2, car.volant.pRef);
+        car.volant.exists = false;
+        return;
+    }
+
+    Vec3 avg = { 0.0f, 0.0f, 0.0f };
+
+    for (int i = car.volant.vertex_first; i <= car.volant.vertex_last; i++) {
+        car_vertex& cv = car.vertices[i];
+
+        float vx = cv.weights[0];
+        float vy = cv.weights[1];
+        float vz = cv.weights[2];
+
+        avg.x += vx;
+        avg.y += vy;
+        avg.z += vz;
+
+        float dx = vx - p2.x;
+        float dy = vy - p2.y;
+        float dz = vz - p2.z;
+
+        cv.weights[0] = dx * right0.x + dy * right0.y + dz * right0.z;
+        cv.weights[1] = dx * up0.x    + dy * up0.y    + dz * up0.z;
+        cv.weights[2] = dx * axis0.x  + dy * axis0.y  + dz * axis0.z;
+    }
+
+    avg.x /= (float)count;
+    avg.y /= (float)count;
+    avg.z /= (float)count;
+    float ex = avg.x - p2.x, ey = avg.y - p2.y, ez = avg.z - p2.z;
+    float dist = sqrtf(ex * ex + ey * ey + ez * ez);
+
+    printf("[VOLANT INIT] range=[%d..%d] count=%d avg=(%.3f, %.3f, %.3f) p2=(%.3f, %.3f, %.3f) dist=%.3f m\n",
+           car.volant.vertex_first, car.volant.vertex_last, count,
+           avg.x, avg.y, avg.z, p2.x, p2.y, p2.z, dist);
+}
+
+// Zavolej každý frame po fyzice (před vykreslením / uploadem vertex bufferu)
+void update_car_volant_mesh(cardata& car) {
+    if (!car.volant.exists) return;
+    if (car.volant.vertex_last < car.volant.vertex_first) return;
+
+    Vec3 p1   = get_volant_node_pos(car, car.volant.p1);
+    Vec3 p2   = get_volant_node_pos(car, car.volant.p2);
+    Vec3 pRef = get_volant_node_pos(car, car.volant.pRef);
+
+    Vec3 right, up, axis;
+    if (!build_volant_basis(p1, p2, pRef, right, up, axis)) {
+        return; // při extrémní deformaci nechá poslední platnou polohu místo NaN
+    }
+
+    // volant_pos jede od -max_steer do +max_steer => poměr v <-1, 1>, sensetivity = 1.0f znamená ±360°
+    constexpr float TWO_PI = 6.28318530718f;
+    // Kdyby se volant točil na opačnou stranu, dej mínus před ratio (nebo zápornou sensetivity)
+    float angle = car.volant_pos * TWO_PI * car.volant.sensetivity;
+
+    float cs = cosf(angle);
+    float sn = sinf(angle);
+
+    Vec3 r_rot = {
+        right.x * cs + up.x * sn,
+        right.y * cs + up.y * sn,
+        right.z * cs + up.z * sn
+    };
+    Vec3 u_rot = {
+        -right.x * sn + up.x * cs,
+        -right.y * sn + up.y * cs,
+        -right.z * sn + up.z * cs
+    };
+
+    for (int i = car.volant.vertex_first; i <= car.volant.vertex_last; i++) {
+        car_vertex& cv = car.vertices[i];
+        float a = cv.weights[0];
+        float b = cv.weights[1];
+        float c = cv.weights[2];
+
+        cv.x = p2.x + r_rot.x * a + u_rot.x * b + axis.x * c;
+        cv.y = p2.y + r_rot.y * a + u_rot.y * b + axis.y * c;
+        cv.z = p2.z + r_rot.z * a + u_rot.z * b + axis.z * c;
+    }
+}
 
 void init_wheels(cardata& car) {
     for (int i=0;i<car.wheels_count;i++){
@@ -1086,6 +1226,7 @@ void update_car_mesh(){
     for (int mlem=0;mlem<cars.size();mlem++){
         cardata& car=cars[mlem];
         update_car_wheel_mesh(car);
+        update_car_volant_mesh(car);
         if (car.deformation_system==0){
             update_car_mesh_0(car);
         } else if (car.deformation_system==1){

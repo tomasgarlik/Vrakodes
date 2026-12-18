@@ -243,9 +243,15 @@ void load_car(cardata& car) {
             w.pTop = o.getint("pTop", w.pTop);
             car.wheels_count++;
         }
+        if (o.type=="volant"){
+            car.volant.exists=true;
+            car.volant.p1=o.getint("p1", car.volant.p1);
+            car.volant.p2=o.getint("p2", car.volant.p2);
+            car.volant.pRef=o.getint("pRef", car.volant.pRef);
+            car.volant.sensetivity=o.getfloat("sensetivity", car.volant.sensetivity);
+        }
     }
     init_wheels(car);
-
 
     engine_power  = car.engine_power;
     steering_type = car.steering_type;
@@ -477,7 +483,39 @@ void load_car_mesh(cardata& car) {
             }
         }
     }
+    if (car.volant.exists) {
+        char volant_path[256];
+        snprintf(volant_path, sizeof(volant_path), "assets/cars/%s/mesh_volant.obj", car_name.c_str());
 
+        int base_v_start = v_counter;
+
+        // Volant naparsujeme ze souboru (group_id = -1 stejně jako u kol)
+        if (parse_obj_into_car_mesh(volant_path, car, v_counter, f_counter, -1)) {
+            int volant_v_count = v_counter - base_v_start;
+
+            // Uložení výchozí pozice volantu do weights[0..2]
+            for (int i = base_v_start; i < v_counter; i++) {
+                car_vertex& cv = car.vertices[i];
+                cv.weights[0] = cv.x;
+                cv.weights[1] = cv.y;
+                cv.weights[2] = cv.z;
+            }
+
+            // Zápis rozsahu vertexů pro volant
+            car.volant.vertex_first = base_v_start;
+            car.volant.vertex_last  = (volant_v_count > 0) ? (v_counter - 1) : base_v_start;
+
+            if (volant_v_count == 0) {
+                car.volant.exists = false;
+            }
+        } else {
+            printf("[LOAD CAR MESH] Failed to load volant mesh: %s\n", volant_path);
+            car.volant.vertex_first = 0;
+            car.volant.vertex_last  = 0;
+            car.volant.exists = false;
+        }
+    }
+    init_car_volant(car);
     car.faces_count = f_counter;
     car.vertices_count = v_counter;
     printf("[LOAD CAR MESH] loaded %d faces and %d vertices (including %d wheels)\n",

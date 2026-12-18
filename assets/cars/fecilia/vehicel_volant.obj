@@ -1,0 +1,7 @@
+# Blender 3.6.23
+# www.blender.org
+mtllib vehicel_volant.mtl
+o Plane
+v 0.308226 0.296976 0.422309
+v 0.308226 0.170439 0.619143
+l 1 2

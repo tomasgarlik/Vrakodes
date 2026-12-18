@@ -196,7 +196,9 @@
     {"x":-0.017031,"y":0.412027,"z":1.268885,"mass":2.500000,"attribute":0,"group":7,"friction":0.000000,"collide":1},
     {"x":-0.017031,"y":0.096661,"z":1.250348,"mass":2.500000,"attribute":0,"group":7,"friction":0.000000,"collide":1},
     {"x":-0.577202,"y":0.324743,"z":-0.311493,"mass":1.000000,"attribute":0,"group":3,"friction":0.000000,"collide":0},
-    {"x":0.543138,"y":0.324743,"z":-0.311494,"mass":1.000000,"attribute":0,"group":3,"friction":0.000000,"collide":0}
+    {"x":0.543138,"y":0.324743,"z":-0.311494,"mass":1.000000,"attribute":0,"group":3,"friction":0.000000,"collide":0},
+    {"x":0.308226,"y":0.296976,"z":0.422309,"mass":2.000000,"attribute":0,"group":5,"friction":0.000000,"collide":0},
+    {"x":0.308226,"y":0.170439,"z":0.619143,"mass":2.000000,"attribute":0,"group":5,"friction":0.000000,"collide":0}
   ],
   "joints": [
     {"p1":31,"p2":1,"group":0,"stiffness":30.000000,"damping":0.500000,"elastic_margin":0.010000,"attribute":0,"snap":0,"comment":""},
@@ -1071,7 +1073,15 @@
     {"p1":173,"p2":178,"group":7,"stiffness":5.000000,"damping":0.290000,"elastic_margin":0.010000,"attribute":0,"snap":0,"comment":""},
     {"p1":172,"p2":177,"group":7,"stiffness":5.000000,"damping":0.290000,"elastic_margin":0.010000,"attribute":0,"snap":0,"comment":""},
     {"p1":7,"p2":64,"group":1,"stiffness":100.000000,"damping":0.790000,"elastic_margin":0.060000,"attribute":0,"snap":0,"comment":""},
-    {"p1":5,"p2":63,"group":1,"stiffness":100.000000,"damping":0.790000,"elastic_margin":0.060000,"attribute":0,"snap":0,"comment":""}
+    {"p1":5,"p2":63,"group":1,"stiffness":100.000000,"damping":0.790000,"elastic_margin":0.060000,"attribute":0,"snap":0,"comment":""},
+    {"p1":185,"p2":186,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""},
+    {"p1":7,"p2":186,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""},
+    {"p1":85,"p2":186,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""},
+    {"p1":28,"p2":186,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""},
+    {"p1":88,"p2":185,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""},
+    {"p1":26,"p2":186,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""},
+    {"p1":83,"p2":185,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""},
+    {"p1":64,"p2":185,"group":5,"stiffness":2.000000,"damping":0.300000,"elastic_margin":0.040000,"attribute":0,"snap":0,"comment":""}
   ],
   "faces": [
     {"p1":41,"p2":46,"p3":17,"exists":true},
@@ -1294,6 +1304,16 @@
       "rimRadius": 0.165
     },
     "type": "wheel"
+  },
+  {
+    "properties": {
+      "p1": 185,
+      "p2": 186,
+      "pRef": 83,
+      "sensetivity": -1.8
+    },
+    "type": "volant"
   }
 ]
 }
+

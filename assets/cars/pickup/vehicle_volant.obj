@@ -1,0 +1,7 @@
+# Blender 3.6.23
+# www.blender.org
+mtllib vehicle_volant.mtl
+o vehicle_volant
+v 0.359680 0.600599 0.687322
+v 0.359680 0.649070 0.458369
+l 1 2

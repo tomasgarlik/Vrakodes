@@ -1817,7 +1817,7 @@ void gen_map_other()
         create_ramp(130.0f,0.0f,224.0f, 10, 40.0f, 0.2f, 1.0f,26.5, 180.0f, 0.5f);
         create_ramp(115.0f,0.0f,229.0f, 28, 4.0f, 0.2f, 1.5f,80.0f, 0.0f, 0.05f);
         create_cube(117.0f,0.25f,228.0f,  0.5f,2.0f,0.5f,  0.0f,0.0f,0.0f,  1);
-        create_cube(120.0f,1.0f,232.0f,  3.0f,0.1f,13.0f,  5.0f,0.0f,0.0f,  1, 0.5f);
+        create_cube(120.0f,1.5f,232.0f,  3.0f,1.0f,13.0f,  5.0f,0.0f,0.0f,  1, 0.5f); //flatenner
         create_cube(123.5f,1.0f,227.0f,  3.0f,4.0f,0.5f,  0.0f,0.0f,0.0f,  1, 0.1f);
         create_ramp(128.0f, 0.0f, 230.0f, 3, 1.5f, 1.0f, 3.0f, 30.0f, 0.0f, 0.0f);
         // those ramps nex to each other getting bigger

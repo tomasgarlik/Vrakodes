@@ -56,6 +56,7 @@ mesh load_obj(const char* obj_path,char* texture_path, bool lod_hide=false);
 //car.hpp
 void group_icj_joints(cardata& c);
 void init_wheels(cardata& car);
+void init_car_volant(cardata& car);
 //map.hpp
 bool init_chunk(int cx, int cy, int pres);
 void init_map_memory();

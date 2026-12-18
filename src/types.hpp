@@ -204,6 +204,15 @@ struct wheel {
 	int vertex_first=0; //index of the first car_vertex of this wheels mesh
 	int vertex_last=0; // -||- last
 };
+struct volant {
+    int p1=0;
+    int p2=0;
+    int pRef=0;
+    int vertex_first=0;
+    int vertex_last=0;
+    bool exists=false;
+    float sensetivity=1.0f;
+};
 typedef struct {
 	point points[MAX_PARTS];
 	joint_core joints_core[MAX_PARTS];
@@ -282,6 +291,7 @@ typedef struct {
 	float z_shift=0.0f;
 	bool flat_shading=true;
     Vec3 debug_last_poses[MAX_PARTS]={};
+    volant volant={};
 } cardata;
 typedef struct {
 	float sx;

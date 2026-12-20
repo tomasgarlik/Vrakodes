@@ -20,11 +20,13 @@
 #include "function_definitions.h"
 #include "global_vars.hpp"
 #include "general_functions.hpp"
+#include "chunk.hpp"
 #endif
 
 #include "json.hpp"
 #include "vehicle_objects_json.hpp"
-
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb_image.hpp"
 
 
 
@@ -736,7 +738,7 @@ void discoverVehicles() {
 
 
 
-int load_texture(char *filename)
+int load_texture(const char *filename)
 {
     SDL_Surface *tex = SDL_LoadBMP(filename);
     if (!tex) {
@@ -772,7 +774,7 @@ int load_texture(char *filename)
 
     return texture;
 }
-GLuint load_texture_PNG(char *filename)
+GLuint load_texture_PNG(const char *filename)
 {
     SDL_Surface *temp = IMG_Load(filename);
     if (!temp) {
@@ -846,6 +848,7 @@ void load_map_icons() {
         "assets/testmap_icon.png",
         "assets/redmap_icon.png",
         "assets/mountainmap_icon.png",
+        "assets/testmap_icon.png"
     };
 
     for (int i = 0; i < MAX_MAPS; i++) {
@@ -856,7 +859,7 @@ void load_map_icons() {
     }
     printf("loaded map icons\n");
 }
-mesh load_obj(const char* obj_path,char* texture_path, bool lod_hide)
+mesh load_obj(const char* obj_path,const char* texture_path, bool lod_hide)
 {
     std::vector<ObjVertex> vertices;
     std::vector<ObjUV> uvs;
@@ -974,9 +977,6 @@ mesh load_obj(const char* obj_path,char* texture_path, bool lod_hide)
     }
     return m;
 }
-
-
-
 void load_objects(){
     printf("loading objects\n");
     objects.push_back(load_obj("assets/objects/vegetation/trees/tree.obj", "assets/objects/vegetation/trees/tree.png"));
@@ -1001,4 +1001,420 @@ void load_objects(){
 
 
     printf("loaded objects succesfully\n");
+}
+
+
+
+
+
+
+
+
+
+
+
+#include <algorithm>
+#include <cctype>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <SDL2/SDL.h>
+#include <SDL2/SDL_image.h>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+std::string resolve_path(const fs::path& base_dir, const std::string& rel) {
+    return (base_dir / rel).lexically_normal().string();
+}
+
+std::string get_lower_ext(const fs::path& p) {
+    std::string ext = p.extension().string();
+    std::transform(ext.begin(), ext.end(), ext.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return ext;
+}
+
+bool read_ivec2(const json& j, const char* key, int out[2]) {
+    if (!j.contains(key) || !j[key].is_array() || j[key].size() < 2) return false;
+    out[0] = j[key][0].get<int>();
+    out[1] = j[key][1].get<int>();
+    return true;
+}
+
+bool read_vec3(const json& j, const char* key, float out[3]) {
+    if (!j.contains(key) || !j[key].is_array() || j[key].size() < 3) return false;
+    out[0] = j[key][0].get<float>();
+    out[1] = j[key][1].get<float>();
+    out[2] = j[key][2].get<float>();
+    return true;
+}
+bool read_vec2(const json& j, const char* key, float out[2]) {
+    if (!j.contains(key) || !j[key].is_array() || j[key].size() < 2) return false;
+    out[0] = j[key][0].get<float>();
+    out[1] = j[key][1].get<float>();
+    return true;
+}
+// Vrátí hodnotu šedého/červeného kanálu a do out_max uloží maximum podle bitové hloubky (255 nebo 65535).
+uint32_t read_pixel_value(const SDL_Surface* surf, int x, int y, float& out_max) {
+    const int bpp = surf->format->BytesPerPixel;
+    const uint8_t* p = static_cast<const uint8_t*>(surf->pixels) + y * surf->pitch + x * bpp;
+
+    // 8bit (grayscale nebo paletové PNG)
+    if (bpp == 1) {
+        out_max = 255.0f;
+        const uint8_t idx = *p;
+        if (surf->format->palette != nullptr && idx < surf->format->palette->ncolors) {
+            return surf->format->palette->colors[idx].r;
+        }
+        return idx;
+    }
+
+    // 16bit grayscale (jeden 16bit kanál)
+    if (bpp == 2 && surf->format->Gmask == 0 && surf->format->Bmask == 0) {
+        uint16_t val = 0;
+        std::memcpy(&val, p, sizeof(uint16_t));
+        out_max = 65535.0f;
+        return val;
+    }
+
+    // 16bit na kanál (RGB48 / RGBA64)
+    if (bpp == 6 || bpp == 8) {
+        uint16_t r = 0;
+        std::memcpy(&r, p, sizeof(uint16_t));
+        out_max = 65535.0f;
+        return r;
+    }
+
+    // Standardní formáty: 2 B (RGB565/555), 3 B (RGB24), 4 B (RGBA32)
+    uint32_t raw = 0;
+    if (bpp == 2) {
+        uint16_t tmp = 0;
+        std::memcpy(&tmp, p, sizeof(uint16_t));
+        raw = tmp;
+    } else if (bpp == 3) {
+        if constexpr (SDL_BYTEORDER == SDL_BIG_ENDIAN) {
+            raw = (uint32_t(p[0]) << 16) | (uint32_t(p[1]) << 8) | uint32_t(p[2]);
+        } else {
+            raw = uint32_t(p[0]) | (uint32_t(p[1]) << 8) | (uint32_t(p[2]) << 16);
+        }
+    } else if (bpp == 4) {
+        std::memcpy(&raw, p, sizeof(uint32_t));
+    }
+
+    uint8_t r = 0, g = 0, b = 0;
+    SDL_GetRGB(raw, surf->format, &r, &g, &b);
+    out_max = 255.0f;
+    return r;
+}
+
+bool apply_heightmap_image(const std::string& path,
+                           const int start[2],
+                           const int end[2],
+                           float max_h,
+                           bool is_texture_map) {
+    const int span_x = end[0] - start[0];
+    const int span_z = end[1] - start[1];
+    if (span_x <= 0 || span_z <= 0) {
+        std::printf("ERROR: invalid heightmap range [%d,%d] -> [%d,%d]\n",
+                    start[0], start[1], end[0], end[1]);
+        return false;
+    }
+
+    int w = 0, h = 0, channels = 0;
+
+    if (is_texture_map) {
+        // Přesné 8bit hodnoty 0..255 jako ID textury
+        unsigned char* data = stbi_load(path.c_str(), &w, &h, &channels, 1);
+        if (!data || w <= 0 || h <= 0) {
+            std::printf("ERROR: stbi_load('%s') failed: %s\n", path.c_str(), stbi_failure_reason());
+            return false;
+        }
+
+        for (int z = start[1]; z < end[1]; ++z) {
+            const int py = std::clamp(
+                static_cast<int>((static_cast<int64_t>(z - start[1]) * h) / span_z),
+                0, h - 1);
+            for (int x = start[0]; x < end[0]; ++x) {
+                const int px = std::clamp(
+                    static_cast<int>((static_cast<int64_t>(x - start[0]) * w) / span_x),
+                    0, w - 1);
+                set_heightmap_texture(x, z, static_cast<int>(data[py * w + px]));
+            }
+        }
+        stbi_image_free(data);
+        return true;
+    }
+
+    // Heightmapa: stbi_load_16 drží skutečných 0..65535 (a 8bit PNG přesně roztáhne: 128 -> 32896, tj. 128/255)
+    unsigned short* data16 = stbi_load_16(path.c_str(), &w, &h, &channels, 1);
+    if (!data16 || w <= 0 || h <= 0) {
+        std::printf("ERROR: stbi_load_16('%s') failed: %s\n", path.c_str(), stbi_failure_reason());
+        return false;
+    }
+
+    for (int z = start[1]; z < end[1]; ++z) {
+        const int py = std::clamp(
+            static_cast<int>((static_cast<int64_t>(z - start[1]) * h) / span_z),
+            0, h - 1);
+        for (int x = start[0]; x < end[0]; ++x) {
+            const int px = std::clamp(
+                static_cast<int>((static_cast<int64_t>(x - start[0]) * w) / span_x),
+                0, w - 1);
+
+            const float height = (static_cast<float>(data16[py * w + px]) / 65535.0f) * max_h;
+            set_heightmap_height(x, z, height);
+        }
+    }
+
+    stbi_image_free(data16);
+    return true;
+}
+
+} // namespace
+
+bool load_map(const std::string& json_path) {
+    std::ifstream in(json_path);
+    if (!in.is_open()) {
+        std::printf("ERROR: cannot open map JSON '%s'\n", json_path.c_str());
+        return false;
+    }
+
+    // Poslední 'true' povolí případné // komentáře v JSONu
+    const json data = json::parse(in, nullptr, false, true);
+    if (data.is_discarded()) {
+        std::printf("ERROR: invalid JSON syntax in '%s'\n", json_path.c_str());
+        return false;
+    }
+
+    const fs::path base_dir = fs::path(json_path).parent_path();
+
+    try {
+        // 1. Properties -> MAP_SIZE (musí být jako první)
+        if (data.contains("properties") && data["properties"].is_object()) {
+            const json& pr = data["properties"];
+            MAP_SIZE = pr.value("size", MAP_SIZE);
+            int spawn[2] = { 30, 30 };
+            read_ivec2(pr, "spawn", spawn);
+            x_pos=spawn[0];
+            z_pos=spawn[1];
+        }
+        // Pokud potřebuješ po změně MAP_SIZE realokovat/vyčistit heightmapu, zavolej to tady.
+
+        // 2. Textury (auto-detekce PNG / BMP)
+        if (data.contains("textures") && data["textures"].is_array()) {
+            std::printf("loading textures...\n");
+            for (size_t i = 0; i < data["textures"].size(); ++i) {
+                // Pokud je `textures` fixní C pole, přidej si sem kontrolu (i < MAX_TEXTURES).
+                const std::string rel = data["textures"][i].get<std::string>();
+                const std::string full = resolve_path(base_dir, rel);
+                const std::string ext = get_lower_ext(full);
+
+                if (ext == ".png") {
+                    textures[i] = load_texture_PNG(full.c_str());
+                } else if (ext == ".bmp") {
+                    textures[i] = load_texture(full.c_str());
+                } else {
+                    std::printf("WARNING: unknown texture format '%s'\n", full.c_str());
+                }
+            }
+        }
+
+        // 3. Heightmap (výšky + ID textur)
+        if (data.contains("heightmap") && data["heightmap"].is_object()) {
+            const json& hm = data["heightmap"];
+            int start[2] = { 0, 0 };
+            int end[2] = { MAP_SIZE, MAP_SIZE };
+            read_ivec2(hm, "start", start);
+            read_ivec2(hm, "end", end);
+            const float max_h = hm.value("max_h", 100.0f);
+            tex_pres = hm.value("tex_pres", 5);
+
+            const std::string hm_file = hm.value("file", "");
+            if (!hm_file.empty()) {
+                apply_heightmap_image(resolve_path(base_dir, hm_file), start, end, max_h, false);
+            }
+
+            const std::string tex_file = hm.value("texture", "");
+            if (!tex_file.empty()) {
+                apply_heightmap_image(resolve_path(base_dir, tex_file), start, end, max_h, true);
+            }
+        }
+
+        // 4. Definice objektů (high-poly + low-poly)
+        if (data.contains("objects") && data["objects"].is_array()) {
+            std::printf("loading objects...\n");
+            objects.clear();
+            lqobjects.clear();
+
+            for (const json& obj : data["objects"]) {
+                const std::string mesh_rel = obj.value("mesh", "");
+                const std::string tex_rel = obj.value("texture", "");
+                const std::string meshlq_rel = obj.value("meshlq", mesh_rel);
+                const std::string lqtex_rel = obj.value("lqtexture", tex_rel);
+                const bool lod_hide = obj.value("lod_hide", false); // volitelné pole navíc
+
+                const std::string mesh = resolve_path(base_dir, mesh_rel);
+                const std::string tex = resolve_path(base_dir, tex_rel);
+                const std::string meshlq = resolve_path(base_dir, meshlq_rel);
+                const std::string lqtex = resolve_path(base_dir, lqtex_rel);
+
+                objects.push_back(load_obj(mesh.c_str(), tex.c_str(), lod_hide));
+                lqobjects.push_back(load_obj(meshlq.c_str(), lqtex.c_str(), lod_hide));
+            }
+        }
+
+        // 5. Rozmístěné objekty: [object_id, x, y, z]
+        if (data.contains("objects_placed") && data["objects_placed"].is_array()) {
+            for (const json& item : data["objects_placed"]) {
+                if (!item.is_array() || item.size() < 4) continue;
+
+                const int id = item[0].get<int>();
+                const float x = item[1].get<float>();
+                const float y = item[2].get<float>();
+                const float z = item[3].get<float>();
+
+                if (id < 0 || id >= static_cast<int>(objects.size())) {
+                    std::printf("WARNING: objects_placed invalid object_id %d\n", id);
+                    continue;
+                }
+                add_object_to_world(x, y, z, id);
+            }
+        }
+
+        // 6. Generátory geometrie (zatím "cube")
+        // 6. Generátory geometrie
+        if (data.contains("object_generators") && data["object_generators"].is_array()) {
+            for (const json& gen : data["object_generators"]) {
+                const std::string type = gen.value("type", "");
+
+                if (type == "cube") {
+                    float pos[3] = { 0.0f, 0.0f, 0.0f };
+                    float size[3] = { 1.0f, 1.0f, 1.0f };
+                    float rot[3] = { 0.0f, 0.0f, 0.0f };
+                    read_vec3(gen, "pos", pos);
+                    read_vec3(gen, "size", size);
+                    read_vec3(gen, "rot", rot);
+                    const float friction = gen.value("friction", 0.5f);
+                    const int tex_id = gen.value("texture", 0);
+                    const bool cast_shadow = gen.value("cast_shadow", true);
+
+                    create_cube(pos[0], pos[1], pos[2],
+                                size[0], size[1], size[2],
+                                rot[0], rot[1], rot[2],
+                                tex_id, friction, cast_shadow);
+
+                } else if (type == "tree_rect" || type == "bush_rect") {
+                    int start[2] = { 0, 0 };
+                    int end[2] = { 0, 0 };
+                    if (!read_ivec2(gen, "start", start) || !read_ivec2(gen, "end", end)) {
+                        std::printf("WARNING: generator '%s' missing valid start/end\n", type.c_str());
+                        continue;
+                    }
+                    const int min_x = std::min(start[0], end[0]);
+                    const int max_x = std::max(start[0], end[0]);
+                    const int min_z = std::min(start[1], end[1]);
+                    const int max_z = std::max(start[1], end[1]);
+
+                    const int count = gen.value("count", 1);
+                    for (int i = 0; i < count; ++i) {
+                        const int x = randint(min_x, max_x);
+                        const int z = randint(min_z, max_z);
+                        if (type == "tree_rect") {
+                            add_tree(x, z);
+                        } else {
+                            add_bush(x, z);
+                        }
+                    }
+
+                } else if (type == "klady") {
+                    float pos[3] = { 0.0f, 0.0f, 0.0f };
+                    if (!read_vec3(gen, "pos", pos)) {
+                        std::printf("WARNING: generator 'klady' missing valid pos\n");
+                        continue;
+                    }
+                    add_klady(pos[0], pos[2]);
+
+                } else if (type == "ramp") {
+                    float pos[3] = { 0.0f, 0.0f, 0.0f };
+                    float size[3] = { 1.0f, 1.0f, 1.0f };
+                    if (!read_vec3(gen, "pos", pos) || !read_vec3(gen, "size", size)) {
+                        std::printf("WARNING: generator 'ramp' missing valid pos/size\n");
+                        continue;
+                    }
+                    const int segments = gen.value("segments", 1);
+                    const float angle = gen.value("angle", 0.0f);
+                    const float rot_y = gen.value("rot_y", 0.0f);
+                    const float friction = gen.value("friction", 0.5f);
+                    const float start_angle = gen.value("start_angle", 0.0f);
+
+                    create_ramp(pos[0], pos[1], pos[2],
+                                segments,
+                                size[0], size[1], size[2],
+                                angle, rot_y, friction, start_angle);
+
+                } else if (type == "loop") {
+                    float pos[3] = { 0.0f, 0.0f, 0.0f };
+                    if (!read_vec3(gen, "pos", pos) ||
+                        !gen.contains("params") || !gen["params"].is_array() || gen["params"].size() < 4) {
+                        std::printf("WARNING: generator 'loop' missing valid pos/params\n");
+                        continue;
+                    }
+                    const int segments = gen.value("segments", 1);
+                    const float p0 = gen["params"][0].get<float>();
+                    const float p1 = gen["params"][1].get<float>();
+                    const float p2 = gen["params"][2].get<float>();
+                    const float p3 = gen["params"][3].get<float>();
+
+                    create_loop(pos[0], pos[1], pos[2],
+                                segments, p0, p1, p2, p3);
+
+                } else if (type == "retarder" || type == "stopsign") {
+                    float pos[3] = { 0.0f, 0.0f, 0.0f };
+                    if (!read_vec3(gen, "pos", pos)) {
+                        std::printf("WARNING: generator '%s' missing valid pos\n", type.c_str());
+                        continue;
+                    }
+                    const float rot_y = gen.value("rot_y", 0.0f);
+                    if (type == "retarder") {
+                        add_retarder(pos[0], pos[1], pos[2], rot_y);
+                    } else {
+                        add_stopsign(pos[0], pos[1], pos[2], rot_y);
+                    }
+
+                } else if (type == "slope") {
+                    int pos[2] = { 0, 0}; //start pos
+                    int size[2] = { 1, 1}; //size
+                    int y[2] = { 0, 0 }; //start y and end y
+                    read_ivec2(gen, "pos", pos);
+                    read_ivec2(gen, "size", size);
+                    read_ivec2(gen, "y", y);
+
+                    for (int i = 0; i < size[0]; i++) {
+                        for (int j = 0; j < size[1]; j++) {
+                            // Výpočet lineární interpolace výšky (t od 0.0 do 1.0)
+                            float t = (size[1] > 1) ? (float)j / (size[1] - 1) : 0.0f;
+                            float current_y = y[0] + (y[1] - y[0]) * t;
+
+                            // Nastavení výšky na globální pozici
+                            set_heightmap_height(pos[0] + i, pos[1] + j, current_y);
+                        }
+                    }
+                } else {
+                    std::printf("WARNING: unknown generator type '%s'\n", type.c_str());
+                }
+            }
+        }
+
+    } catch (const json::exception& e) {
+        std::printf("ERROR: JSON parse/type error in '%s': %s\n", json_path.c_str(), e.what());
+        return false;
+    }
+
+    std::printf("loaded map '%s' successfully\n", json_path.c_str());
+    return true;
 }

@@ -56,7 +56,7 @@
 #define FPS_CHECK_INTERVAL 10000
 #define POINT_PREDICTION 5.0f
 #define MAX_ROADPARTS 100000
-#define MAX_MAPS 3
+#define MAX_MAPS 4
 #define PROCESS_COUNT 7
 #define RENDER_PROCESS_COUNT 7
 #define flotel float

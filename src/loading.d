@@ -53,7 +53,8 @@ src/loading.o: src/loading.cpp libs/SDL2.framework/Headers/SDL_video.h \
   libs/SDL2_image.framework/Headers/SDL_image.h src/constants.h \
   src/types.hpp src/vehicle_objects_json.hpp src/json.hpp \
   src/function_definitions.h src/global_vars.hpp \
-  src/general_functions.hpp
+  src/general_functions.hpp src/chunk.hpp src/stb_image.hpp \
+  /usr/local/include/SDL2/SDL_image.h
 
 libs/SDL2.framework/Headers/SDL_video.h:
 
@@ -174,3 +175,9 @@ src/function_definitions.h:
 src/global_vars.hpp:
 
 src/general_functions.hpp:
+
+src/chunk.hpp:
+
+src/stb_image.hpp:
+
+/usr/local/include/SDL2/SDL_image.h:

@@ -319,6 +319,7 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				bush_pos_cache.clear();
 				printf("regenerating map\n");
 				load_settings();
+				MAP_SIZE=DEFAULT_MAP_SIZE;
 				if (selected_map==0){
 					tex_pres=1;
 					render_distance=300.0f;
@@ -326,26 +327,36 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				obj_textures_count=0;
 				objects.clear();
 				lqobjects.clear();
-				load_objects();
+				if (selected_map<3){
+					load_objects();
+				}
 				clear_chunks(false);
-				init_gen_heightmap();
-				if (selected_map!=0){
-					flattest_places=find_flat_locations(MAP_SIZE,1.0f,100, 200.0f, 10.0f);
-				}
-				if (selected_map!=MAP_TESTMAP){
-        			gen_roads();
-				}
-				// gen_heightmap();
-				gen_map_other();
-				// update_static_objects();
-				load_textures();
-				generate_map=false;
-				if (selected_map==2){
-					clear_chunks_heightmap();
+				if (selected_map<3){
+
+					init_gen_heightmap();
+					if (selected_map!=0){
+						flattest_places=find_flat_locations(MAP_SIZE,1.0f,100, 200.0f, 10.0f);
+					}
+					if (selected_map!=MAP_TESTMAP){
+						gen_roads();
+					}
+					// gen_heightmap();
+					gen_map_other();
+					// update_static_objects();
+					load_textures();
+					generate_map=false;
+					if (selected_map==2){
+						clear_chunks_heightmap();
+					}
 				}
 				mapgen=false;
+				if (selected_map>2){
+					load_map("assets/maps/testmap/map.json");
+				}
 				gen_heightmap_roads();
-				place_trees();
+				if (selected_map<3){
+					place_trees();
+				}
 				progress_bar(0.9f, "Finishing...");
 				init_collision_boxes();
 				if (selected_map==1){
@@ -366,11 +377,11 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				in_car_mode=1;
 				static_plan.clear();
 				chunks_with_static_buffers.clear();
-				// if (check_static_objects_update(static_plan)) {
-				// 	apply_static_objects_update(static_plan, 1);
-				// }
-				last_x_pos=x_pos+rerender_interval*render_distance*2.0f;
-				last_z_pos=z_pos+rerender_interval*render_distance*2.0f;
+				if (check_static_objects_update(static_plan)) {
+					apply_static_objects_update(static_plan, 10);
+				}
+				last_x_pos=1000000.0f;
+				last_z_pos=1000000.0f;
 			}
 			if (shall_load_car){
 				// shall_load_car=false;

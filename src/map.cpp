@@ -298,6 +298,10 @@ inline int wrap_chunk(int c) {
     if (r < 0) r += CHUNKS_SIZE;
     return r;
 }
+#include <vector>
+#include <unordered_map>
+#include <cstdint>
+
 void rend_map_terrain(int cx, int cz)
 {
     int wcx = wrap_index(cx, CHUNKS_SIZE);
@@ -308,7 +312,8 @@ void rend_map_terrain(int cx, int cz)
     c->ter_x = cx;
     c->ter_z = cz;
 
-    const float smooth_max_delta = 0.5f;
+    // Prahový sklon pro smooth shading (cos úhlu od svislice; 0.7f ~ 45 stupňů)
+    const float smooth_min_ny = 0.7f;
 
     // 1. Nastavení detailu podle LOD
     int base_step = (c->tex_pres > 0) ? c->tex_pres : tex_pres;
@@ -333,191 +338,37 @@ void rend_map_terrain(int cx, int cz)
     int chunk_z0 = cz * CHUNK_SIZE;
     int chunk_z1 = chunk_z0 + CHUNK_SIZE;
 
-    // 2. Výpočet plynulé normály
-    auto compute_smooth_normal = [&](int wx, int wz, float hy, int step_x, int step_z) -> ObjNormal {
-        float hL = get_heightmap_height((float)wrap_map(wx - step_x), (float)wrap_map(wz));
-        float hR = get_heightmap_height((float)wrap_map(wx + step_x), (float)wrap_map(wz));
-        float hD = get_heightmap_height((float)wrap_map(wx), (float)wrap_map(wz - step_z));
-        float hU = get_heightmap_height((float)wrap_map(wx), (float)wrap_map(wz + step_z));
-
-        if (fabsf(hL - hy) >= smooth_max_delta * (float)step_x) hL = hy;
-        if (fabsf(hR - hy) >= smooth_max_delta * (float)step_x) hR = hy;
-        if (fabsf(hD - hy) >= smooth_max_delta * (float)step_z) hD = hy;
-        if (fabsf(hU - hy) >= smooth_max_delta * (float)step_z) hU = hy;
-
-        float nx = (hL - hR) / (2.0f * (float)step_x);
-        float ny = 1.0f;
-        float nz = (hD - hU) / (2.0f * (float)step_z);
-        float len = sqrtf(nx * nx + ny * ny + nz * nz);
-        if (len > 0.00001f) {
-            nx /= len; ny /= len; nz /= len;
-        } else {
-            nx = 0.0f; ny = 1.0f; nz = 0.0f;
-        }
-        return {nx, ny, nz};
+    struct Quad {
+        int x, z, w, h, tex;
     };
 
-    // 3. Přidání jednoho obdélníku/čtverce terénu (včetně skirts proti dírám)
-    auto add_terrain_quad = [&](mesh& m, int grid_x, int grid_z, int w, int h) {
-        int aaa  = wrap_map(grid_z);
-        int bbb  = wrap_map(grid_x);
-        int aaa2 = wrap_map(grid_z + h);
-        int bbb2 = wrap_map(grid_x + w);
-
-        point p1, p2, p3, p4;
-        p1.x = (float)(grid_x + w);
-        p1.y = get_heightmap_height((float)bbb2, (float)aaa2);
-        p1.z = (float)(grid_z + h);
-
-        p2.x = (float)grid_x;
-        p2.y = get_heightmap_height((float)bbb, (float)aaa2);
-        p2.z = (float)(grid_z + h);
-
-        p3.x = (float)grid_x;
-        p3.y = get_heightmap_height((float)bbb, (float)aaa);
-        p3.z = (float)grid_z;
-
-        p4.x = (float)(grid_x + w);
-        p4.y = get_heightmap_height((float)bbb2, (float)aaa);
-        p4.z = (float)grid_z;
-
-        float min_y = std::min(std::min(p1.y, p2.y), std::min(p3.y, p4.y));
-        float max_y = std::max(std::max(p1.y, p2.y), std::max(p3.y, p4.y));
-        bool use_smooth = (max_y - min_y) < smooth_max_delta;
-
-        m.uvs.push_back({0.0f,     (float)h});
-        m.uvs.push_back({(float)w, (float)h});
-        m.uvs.push_back({(float)w, 0.0f});
-        m.uvs.push_back({0.0f,     0.0f});
-
-        m.vertices.push_back({p1.x, p1.y, p1.z}); // size - 4
-        m.vertices.push_back({p2.x, p2.y, p2.z}); // size - 3
-        m.vertices.push_back({p3.x, p3.y, p3.z}); // size - 2
-        m.vertices.push_back({p4.x, p4.y, p4.z}); // size - 1
-
-        int v_base  = (int)m.vertices.size();
-        int vt_base = (int)m.uvs.size();
-
-        ObjFace f;
-        f.vt[0] = vt_base - 1;
-        f.vt[1] = vt_base - 2;
-        f.vt[2] = vt_base - 3;
-        f.v[0]  = v_base - 1; // p4
-        f.v[1]  = v_base - 2; // p3
-        f.v[2]  = v_base - 3; // p2
-
-        ObjFace f2;
-        f2.vt[0] = vt_base - 1;
-        f2.vt[1] = vt_base - 3;
-        f2.vt[2] = vt_base - 4;
-        f2.v[0]  = v_base - 1; // p4
-        f2.v[1]  = v_base - 3; // p2
-        f2.v[2]  = v_base - 4; // p1
-
-        if (use_smooth) {
-            m.normals.push_back(compute_smooth_normal(grid_x + w, grid_z + h, p1.y, w, h));
-            m.normals.push_back(compute_smooth_normal(grid_x,     grid_z + h, p2.y, w, h));
-            m.normals.push_back(compute_smooth_normal(grid_x,     grid_z,     p3.y, w, h));
-            m.normals.push_back(compute_smooth_normal(grid_x + w, grid_z,     p4.y, w, h));
-
-            int vn_base = (int)m.normals.size();
-            f.vn[0]  = vn_base - 1;
-            f.vn[1]  = vn_base - 2;
-            f.vn[2]  = vn_base - 3;
-
-            f2.vn[0] = vn_base - 1;
-            f2.vn[1] = vn_base - 3;
-            f2.vn[2] = vn_base - 4;
-        } else {
-            auto calc_tri_normal = [](const point& a, const point& b, const point& c) -> ObjNormal {
-                float e1x = b.x - a.x, e1y = b.y - a.y, e1z = b.z - a.z;
-                float e2x = c.x - a.x, e2y = c.y - a.y, e2z = c.z - a.z;
-                float nx = (e1y * e2z) - (e1z * e2y);
-                float ny = (e1z * e2x) - (e1x * e2z);
-                float nz = (e1x * e2y) - (e1y * e2x);
-                float len = sqrtf(nx * nx + ny * ny + nz * nz);
-                if (len > 0.0f) {
-                    nx /= len; ny /= len; nz /= len;
-                }
-                return {nx, ny, nz};
-            };
-
-            m.normals.push_back(calc_tri_normal(p4, p3, p2));
-            m.normals.push_back(calc_tri_normal(p4, p2, p1));
-
-            int vn_base = (int)m.normals.size();
-            f.vn[0] = f.vn[1] = f.vn[2] = vn_base - 2;
-            f2.vn[0] = f2.vn[1] = f2.vn[2] = vn_base - 1;
-        }
-
-        m.faces.push_back(f);
-        m.faces.push_back(f2);
-
-        // Skirts (svislé lemy dolů) proti T-junction dírám u sloučených čtverců a okrajů chunku
-        bool is_merged = (w > min_step || h > min_step);
-        bool on_chunk_border = (grid_x == chunk_x0 || grid_x + w == chunk_x1 ||
-                                grid_z == chunk_z0 || grid_z + h == chunk_z1);
-
-        if (is_merged || on_chunk_border) {
-            float skirt_depth = height_tolerance * 2.0f + 0.15f;
-
-            auto add_skirt_edge = [&](const point& a, const point& b) {
-                point a_low = {a.x, a.y - skirt_depth, a.z};
-                point b_low = {b.x, b.y - skirt_depth, b.z};
-
-                m.vertices.push_back({a.x,     a.y,     a.z});     // base - 4
-                m.vertices.push_back({b.x,     b.y,     b.z});     // base - 3
-                m.vertices.push_back({a_low.x, a_low.y, a_low.z}); // base - 2
-                m.vertices.push_back({b_low.x, b_low.y, b_low.z}); // base - 1
-
-                m.uvs.push_back({0.0f, 0.0f});
-                m.uvs.push_back({1.0f, 0.0f});
-                m.uvs.push_back({0.0f, 1.0f});
-                m.uvs.push_back({1.0f, 1.0f});
-
-                m.normals.push_back({0.0f, 1.0f, 0.0f});
-
-                int vb  = (int)m.vertices.size();
-                int vtb = (int)m.uvs.size();
-                int vnb = (int)m.normals.size() - 1;
-
-                ObjFace sf1, sf2;
-                sf1.v[0] = vb - 4; sf1.v[1] = vb - 2; sf1.v[2] = vb - 3;
-                sf1.vt[0] = vtb - 4; sf1.vt[1] = vtb - 2; sf1.vt[2] = vtb - 3;
-                sf1.vn[0] = sf1.vn[1] = sf1.vn[2] = vnb;
-
-                sf2.v[0] = vb - 3; sf2.v[1] = vb - 2; sf2.v[2] = vb - 1;
-                sf2.vt[0] = vtb - 3; sf2.vt[1] = vtb - 2; sf2.vt[2] = vtb - 1;
-                sf2.vn[0] = sf2.vn[1] = sf2.vn[2] = vnb;
-
-                m.faces.push_back(sf1);
-                m.faces.push_back(sf2);
-            };
-
-            add_skirt_edge(p4, p3);
-            add_skirt_edge(p3, p2);
-            add_skirt_edge(p2, p1);
-            add_skirt_edge(p1, p4);
-        }
+    struct Edge {
+        int a, b;
+        float ha, hb;
     };
 
-    // 4. Příprava meshů pro všech 10 textur najednou
-    mesh meshes[10];
-    for (int k = 0; k < 10; k++) {
-        meshes[k].castShadow = false;
-        meshes[k].texture = textures[k];
-        meshes[k].x = 0.0f;
-        meshes[k].y = 0.0f;
-        meshes[k].z = 0.0f;
-    }
+    struct SnapInfo {
+        bool snapped = false;
+        int ax = 0, az = 0;
+        int bx = 0, bz = 0;
+        float t = 0.0f;
+        float y = 0.0f;
+    };
 
-    // 5. Rekurzivní Quadtree dělení
+    auto make_key = [](int vx, int vz) -> uint64_t {
+        return (uint64_t(uint32_t(vx)) << 32) | uint64_t(uint32_t(vz));
+    };
+
+    // 2. Rekurzivní Quadtree dělení
+    std::vector<Quad> quads;
+    quads.reserve(256);
+
     auto subdivide = [&](auto&& self, int x, int z, int w, int h) -> void {
         int tex0 = get_heightmap_texture(wrap_map(x), wrap_map(z));
 
         if (w <= min_step && h <= min_step) {
             if (tex0 >= 0 && tex0 < 10) {
-                add_terrain_quad(meshes[tex0], x, z, w, h);
+                quads.push_back({x, z, w, h, tex0});
             }
             return;
         }
@@ -555,7 +406,7 @@ void rend_map_terrain(int cx, int cz)
 
         if (can_merge) {
             if (tex0 >= 0 && tex0 < 10) {
-                add_terrain_quad(meshes[tex0], x, z, w, h);
+                quads.push_back({x, z, w, h, tex0});
             }
             return;
         }
@@ -572,6 +423,297 @@ void rend_map_terrain(int cx, int cz)
     };
 
     subdivide(subdivide, chunk_x0, chunk_z0, CHUNK_SIZE, CHUNK_SIZE);
+
+    // 3. Indexace hran větších čtverců pro zploštění T-junction vrcholů
+    std::unordered_map<int, std::vector<Edge>> h_edges;
+    std::unordered_map<int, std::vector<Edge>> v_edges;
+
+    for (const auto& q : quads) {
+        float h00 = get_heightmap_height((float)wrap_map(q.x),       (float)wrap_map(q.z));
+        float h10 = get_heightmap_height((float)wrap_map(q.x + q.w), (float)wrap_map(q.z));
+        float h01 = get_heightmap_height((float)wrap_map(q.x),       (float)wrap_map(q.z + q.h));
+        float h11 = get_heightmap_height((float)wrap_map(q.x + q.w), (float)wrap_map(q.z + q.h));
+
+        if (q.w > min_step) {
+            h_edges[q.z].push_back({q.x, q.x + q.w, h00, h10});
+            h_edges[q.z + q.h].push_back({q.x, q.x + q.w, h01, h11});
+        }
+        if (q.h > min_step) {
+            v_edges[q.x].push_back({q.z, q.z + q.h, h00, h01});
+            v_edges[q.x + q.w].push_back({q.z, q.z + q.h, h10, h11});
+        }
+    }
+
+    auto get_vertex_snap = [&](int vx, int vz) -> SnapInfo {
+        SnapInfo info;
+        int best_span = 0;
+
+        auto itH = h_edges.find(vz);
+        if (itH != h_edges.end()) {
+            for (const auto& e : itH->second) {
+                if (vx > e.a && vx < e.b) {
+                    int span = e.b - e.a;
+                    if (span > best_span) {
+                        best_span = span;
+                        info.snapped = true;
+                        info.ax = e.a; info.az = vz;
+                        info.bx = e.b; info.bz = vz;
+                        info.t = (float)(vx - e.a) / (float)span;
+                        info.y = e.ha + info.t * (e.hb - e.ha);
+                    }
+                }
+            }
+        }
+
+        auto itV = v_edges.find(vx);
+        if (itV != v_edges.end()) {
+            for (const auto& e : itV->second) {
+                if (vz > e.a && vz < e.b) {
+                    int span = e.b - e.a;
+                    if (span > best_span) {
+                        best_span = span;
+                        info.snapped = true;
+                        info.ax = vx; info.az = e.a;
+                        info.bx = vx; info.bz = e.b;
+                        info.t = (float)(vz - e.a) / (float)span;
+                        info.y = e.ha + info.t * (e.hb - e.ha);
+                    }
+                }
+            }
+        }
+
+        if (!info.snapped) {
+            info.y = get_heightmap_height((float)wrap_map(vx), (float)wrap_map(vz));
+        }
+        return info;
+    };
+
+    auto calc_tri_cross = [](const point& a, const point& b, const point& c) -> ObjNormal {
+        float e1x = b.x - a.x, e1y = b.y - a.y, e1z = b.z - a.z;
+        float e2x = c.x - a.x, e2y = c.y - a.y, e2z = c.z - a.z;
+        return {
+            (e1y * e2z) - (e1z * e2y),
+            (e1z * e2x) - (e1x * e2z),
+            (e1x * e2y) - (e1y * e2x)
+        };
+    };
+
+    auto normalize_n = [](ObjNormal n) -> ObjNormal {
+        float len = sqrtf(n.x * n.x + n.y * n.y + n.z * n.z);
+        if (len > 0.00001f) {
+            n.x /= len; n.y /= len; n.z /= len;
+        } else {
+            n = {0.0f, 1.0f, 0.0f};
+        }
+        return n;
+    };
+
+    // 4. První průchod: výpočet pozic a akumulace normál trojúhelníků
+    struct BuiltQuad {
+        Quad q;
+        point p1, p2, p3, p4;
+        SnapInfo s1, s2, s3, s4;
+        ObjNormal flat_n1, flat_n2;
+        bool use_smooth;
+    };
+
+    std::vector<BuiltQuad> built_quads;
+    built_quads.reserve(quads.size());
+
+    std::unordered_map<uint64_t, ObjNormal> smooth_normals;
+
+    auto add_normal_accum = [&](int vx, int vz, const ObjNormal& n) {
+        ObjNormal& acc = smooth_normals[make_key(vx, vz)];
+        acc.x += n.x;
+        acc.y += n.y;
+        acc.z += n.z;
+    };
+
+    for (const auto& q : quads) {
+        BuiltQuad bq;
+        bq.q = q;
+
+        bq.s1 = get_vertex_snap(q.x + q.w, q.z + q.h);
+        bq.s2 = get_vertex_snap(q.x,       q.z + q.h);
+        bq.s3 = get_vertex_snap(q.x,       q.z);
+        bq.s4 = get_vertex_snap(q.x + q.w, q.z);
+
+        bq.p1 = {(float)(q.x + q.w), bq.s1.y, (float)(q.z + q.h)};
+        bq.p2 = {(float)q.x,         bq.s2.y, (float)(q.z + q.h)};
+        bq.p3 = {(float)q.x,         bq.s3.y, (float)q.z};
+        bq.p4 = {(float)(q.x + q.w), bq.s4.y, (float)q.z};
+
+        ObjNormal c1 = calc_tri_cross(bq.p4, bq.p3, bq.p2);
+        ObjNormal c2 = calc_tri_cross(bq.p4, bq.p2, bq.p1);
+
+        bq.flat_n1 = normalize_n(c1);
+        bq.flat_n2 = normalize_n(c2);
+
+        bq.use_smooth = (bq.flat_n1.y >= smooth_min_ny && bq.flat_n2.y >= smooth_min_ny);
+
+        if (bq.use_smooth) {
+            add_normal_accum(q.x + q.w, q.z,       c1);
+            add_normal_accum(q.x,       q.z,       c1);
+            add_normal_accum(q.x,       q.z + q.h, c1);
+
+            add_normal_accum(q.x + q.w, q.z,       c2);
+            add_normal_accum(q.x,       q.z + q.h, c2);
+            add_normal_accum(q.x + q.w, q.z + q.h, c2);
+        }
+
+        built_quads.push_back(bq);
+    }
+
+    for (auto& kv : smooth_normals) {
+        kv.second = normalize_n(kv.second);
+    }
+
+    auto get_final_smooth_normal = [&](int vx, int vz, const SnapInfo& s) -> ObjNormal {
+        if (s.snapped) {
+            auto itA = smooth_normals.find(make_key(s.ax, s.az));
+            auto itB = smooth_normals.find(make_key(s.bx, s.bz));
+            if (itA != smooth_normals.end() && itB != smooth_normals.end()) {
+                const ObjNormal& nA = itA->second;
+                const ObjNormal& nB = itB->second;
+                return normalize_n({
+                    nA.x + s.t * (nB.x - nA.x),
+                    nA.y + s.t * (nB.y - nA.y),
+                    nA.z + s.t * (nB.z - nA.z)
+                });
+            }
+        }
+        auto it = smooth_normals.find(make_key(vx, vz));
+        if (it != smooth_normals.end()) {
+            return it->second;
+        }
+        return {0.0f, 1.0f, 0.0f};
+    };
+
+    // 5. Příprava meshů pro všech 10 textur
+    mesh meshes[10];
+    for (int k = 0; k < 10; k++) {
+        meshes[k].castShadow = false;
+        meshes[k].texture = textures[k];
+        meshes[k].x = 0.0f;
+        meshes[k].y = 0.0f;
+        meshes[k].z = 0.0f;
+    }
+
+    // 6. Druhý průchod: sestavení geometrie + skirts pouze na okrajích chunku
+    auto add_skirt_edge = [&](mesh& m, const point& a, const point& b,
+                              const ObjNormal& na, const ObjNormal& nb, float depth) {
+        point a_low = {a.x, a.y - depth, a.z};
+        point b_low = {b.x, b.y - depth, b.z};
+
+        m.vertices.push_back({a.x,     a.y,     a.z});     // vb - 4
+        m.vertices.push_back({b.x,     b.y,     b.z});     // vb - 3
+        m.vertices.push_back({a_low.x, a_low.y, a_low.z}); // vb - 2
+        m.vertices.push_back({b_low.x, b_low.y, b_low.z}); // vb - 1
+
+        m.uvs.push_back({0.0f, 0.0f});
+        m.uvs.push_back({1.0f, 0.0f});
+        m.uvs.push_back({0.0f, 1.0f});
+        m.uvs.push_back({1.0f, 1.0f});
+
+        m.normals.push_back(na); // vnb - 2
+        m.normals.push_back(nb); // vnb - 1
+
+        int vb  = (int)m.vertices.size();
+        int vtb = (int)m.uvs.size();
+        int vnb = (int)m.normals.size();
+
+        ObjFace sf1, sf2;
+        sf1.v[0]  = vb - 4;  sf1.v[1]  = vb - 2;  sf1.v[2]  = vb - 3;
+        sf1.vt[0] = vtb - 4; sf1.vt[1] = vtb - 2; sf1.vt[2] = vtb - 3;
+        sf1.vn[0] = vnb - 2; sf1.vn[1] = vnb - 2; sf1.vn[2] = vnb - 1;
+
+        sf2.v[0]  = vb - 3;  sf2.v[1]  = vb - 2;  sf2.v[2]  = vb - 1;
+        sf2.vt[0] = vtb - 3; sf2.vt[1] = vtb - 2; sf2.vt[2] = vtb - 1;
+        sf2.vn[0] = vnb - 1; sf2.vn[1] = vnb - 2; sf2.vn[2] = vnb - 1;
+
+        m.faces.push_back(sf1);
+        m.faces.push_back(sf2);
+    };
+
+    for (const auto& bq : built_quads) {
+        const Quad& q = bq.q;
+        mesh& m = meshes[q.tex];
+
+        m.uvs.push_back({0.0f,       (float)q.h});
+        m.uvs.push_back({(float)q.w, (float)q.h});
+        m.uvs.push_back({(float)q.w, 0.0f});
+        m.uvs.push_back({0.0f,       0.0f});
+
+        m.vertices.push_back({bq.p1.x, bq.p1.y, bq.p1.z}); // size - 4
+        m.vertices.push_back({bq.p2.x, bq.p2.y, bq.p2.z}); // size - 3
+        m.vertices.push_back({bq.p3.x, bq.p3.y, bq.p3.z}); // size - 2
+        m.vertices.push_back({bq.p4.x, bq.p4.y, bq.p4.z}); // size - 1
+
+        int v_base  = (int)m.vertices.size();
+        int vt_base = (int)m.uvs.size();
+
+        ObjFace f;
+        f.vt[0] = vt_base - 1;
+        f.vt[1] = vt_base - 2;
+        f.vt[2] = vt_base - 3;
+        f.v[0]  = v_base - 1; // p4
+        f.v[1]  = v_base - 2; // p3
+        f.v[2]  = v_base - 3; // p2
+
+        ObjFace f2;
+        f2.vt[0] = vt_base - 1;
+        f2.vt[1] = vt_base - 3;
+        f2.vt[2] = vt_base - 4;
+        f2.v[0]  = v_base - 1; // p4
+        f2.v[1]  = v_base - 3; // p2
+        f2.v[2]  = v_base - 4; // p1
+
+        ObjNormal n1, n2, n3, n4;
+
+        if (bq.use_smooth) {
+            n1 = get_final_smooth_normal(q.x + q.w, q.z + q.h, bq.s1);
+            n2 = get_final_smooth_normal(q.x,       q.z + q.h, bq.s2);
+            n3 = get_final_smooth_normal(q.x,       q.z,       bq.s3);
+            n4 = get_final_smooth_normal(q.x + q.w, q.z,       bq.s4);
+
+            m.normals.push_back(n1);
+            m.normals.push_back(n2);
+            m.normals.push_back(n3);
+            m.normals.push_back(n4);
+
+            int vn_base = (int)m.normals.size();
+            f.vn[0]  = vn_base - 1;
+            f.vn[1]  = vn_base - 2;
+            f.vn[2]  = vn_base - 3;
+
+            f2.vn[0] = vn_base - 1;
+            f2.vn[1] = vn_base - 3;
+            f2.vn[2] = vn_base - 4;
+        } else {
+            n1 = bq.flat_n2;
+            n2 = bq.flat_n1;
+            n3 = bq.flat_n1;
+            n4 = bq.flat_n1;
+
+            m.normals.push_back(bq.flat_n1);
+            m.normals.push_back(bq.flat_n2);
+
+            int vn_base = (int)m.normals.size();
+            f.vn[0]  = f.vn[1]  = f.vn[2]  = vn_base - 2;
+            f2.vn[0] = f2.vn[1] = f2.vn[2] = vn_base - 1;
+        }
+
+        m.faces.push_back(f);
+        m.faces.push_back(f2);
+
+        // Skirty pouze na vnějších hranách chunku (15 % velikosti okrajového čtverce)
+        float skirt_depth = 0.15f * (float)std::max(q.w, q.h);
+
+        if (q.z == chunk_z0)       add_skirt_edge(m, bq.p4, bq.p3, n4, n3, skirt_depth);
+        if (q.x == chunk_x0)       add_skirt_edge(m, bq.p3, bq.p2, n3, n2, skirt_depth);
+        if (q.z + q.h == chunk_z1) add_skirt_edge(m, bq.p2, bq.p1, n2, n1, skirt_depth);
+        if (q.x + q.w == chunk_x1) add_skirt_edge(m, bq.p1, bq.p4, n1, n4, skirt_depth);
+    }
 
     for (int k = 0; k < 10; k++) {
         if (!meshes[k].faces.empty()) {
@@ -1714,7 +1856,6 @@ void add_retarders_to_road(float chance)
         printf("Added retarder at (%.2f, %.2f, %.2f) with yaw %.2f\n", mx, my, mz, yaw * RAD2DEG);
     }
 }
-
 void gen_map_other()
 {
     printf("generating other...\n");

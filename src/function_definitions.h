@@ -45,12 +45,13 @@ inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_siz
 void load_car(cardata& car);
 void load_car_mesh(cardata& car);
 void discoverVehicles();
-int load_texture(char *filename);
-GLuint load_texture_PNG(char *filename);
+int load_texture(const char *filename);
+GLuint load_texture_PNG(const char *filename);
 void loadVehicleIcons();
 void load_icons();
 void load_map_icons();
-mesh load_obj(const char* obj_path,char* texture_path, bool lod_hide=false);
+mesh load_obj(const char* obj_path,const char* texture_path, bool lod_hide=false);
+bool load_map(const std::string& json_path);
 
 
 //car.hpp
@@ -74,6 +75,12 @@ bool check_static_objects_update(StaticObjectsPlan& plan);
 int apply_static_objects_update(StaticObjectsPlan& plan, int max_chunks_per_frame);
 void add_tree(int x, int y);
 void place_trees();
+void add_object_to_world(float x, float y, float z, int object_id);
+void add_bush(int x, int y);
+void add_klady(int x, int y);
+void add_retarder(float x, float y, float z, float roty);
+void create_ramp(float x, float y, float z, int steps, float width, float thickness, float length, float angle, float Yrot, float friction, float startangle);
+void create_loop(float x, float y, float z, int steps, float width, float thickness, float length, float friction);
 //road.hpp
 bool gen_road(Vec3 road_start, Vec3 road_end, float width, bool force_generate, float roadpart_size);
 // V souboru .h (tady jsou výchozí hodnoty)

@@ -170,6 +170,34 @@ void rotate_mesh(mesh* m, float rx, float ry, float rz)
         v.y = y;
         v.z = z;
     }
+    for (auto &n : m->normals)
+    {
+        float x = n.x;
+        float y = n.y;
+        float z = n.z;
+
+        // Y rotace
+        float x1 = x * cy + z * sy;
+        float z1 = -x * sy + z * cy;
+        x = x1;
+        z = z1;
+
+        // X rotace
+        float y1 = y * cx - z * sx;
+        float z2 = y * sx + z * cx;
+        y = y1;
+        z = z2;
+
+        // Z rotace
+        float x2 = x * cz - y * sz;
+        float y2 = x * sz + y * cz;
+        x = x2;
+        y = y2;
+
+        n.x = x;
+        n.y = y;
+        n.z = z;
+    }
 }
 void add_center_lines_to_road(int cx, int cz, float width)
 {
@@ -738,7 +766,10 @@ void rend_map_other(chunk* c)
         } else {
             m.texture = obj_textures[m.texture];
         }
-
+        if (c->object_rots[i].x!=0.0f || c->object_rots[i].y!=0.0f ||c->object_rots[i].z!=0.0f){
+            //odrotovat mesh
+            rotate_mesh(&m,c->object_rots[i].x,c->object_rots[i].y,c->object_rots[i].z);
+        }
         m.x = c->object_poses[i].x;
         m.y = c->object_poses[i].y;
         m.z = c->object_poses[i].z;
@@ -1009,7 +1040,7 @@ void add_object(mesh m, mesh m_lq){
     objects.push_back(m);
     lqobjects.push_back(m_lq);
 }
-void add_object_to_world(float x, float y, float z, int object_id) {
+void add_object_to_world(float x, float y, float z, int object_id, Vec3 rot) {
     // 1. Převod souřadnic na indexy chunků
     int cx = (int)(x / CHUNK_SIZE);
     int cz = (int)(z / CHUNK_SIZE);
@@ -1035,6 +1066,7 @@ void add_object_to_world(float x, float y, float z, int object_id) {
         // Uložení ID a pozice (používáme -> protože target je pointer)
         target->objects.push_back(object_id);
         target->object_poses.push_back({x, y, z});
+        target->object_rots.push_back(rot);
     }
 }
 constexpr float MAX_OBB_SIZE = (float)(CHUNK_SIZE / OBB_SUBCHUNK_FRACTION);
@@ -1067,35 +1099,32 @@ static void insert_single_collision_box(const collision_box& box) {
 }
 
 void add_collision_box_to_world(collision_box box) {
-    float size_x = fabsf(box.ex - box.sx);
-    float size_y = fabsf(box.ey - box.sy);
-    float size_z = fabsf(box.ez - box.sz);
+    float size_x = box.center_entered ? (fabsf(box.hx) * 2.0f) : fabsf(box.ex - box.sx);
+    float size_y = box.center_entered ? (fabsf(box.hy) * 2.0f) : fabsf(box.ey - box.sy);
+    float size_z = box.center_entered ? (fabsf(box.hz) * 2.0f) : fabsf(box.ez - box.sz);
 
     int nx = (size_x > MAX_OBB_SIZE) ? (int)ceilf(size_x / MAX_OBB_SIZE) : 1;
     int nz = (size_z > MAX_OBB_SIZE) ? (int)ceilf(size_z / MAX_OBB_SIZE) : 1;
 
-    // Rychlá cesta: box už podmínku splňuje
     if (nx == 1 && nz == 1) {
         insert_single_collision_box(box);
         return;
     }
 
-    float mid_x = (box.sx + box.ex) * 0.5f;
-    float mid_y = (box.sy + box.ey) * 0.5f;
-    float mid_z = (box.sz + box.ez) * 0.5f;
+    float mid_x = box.center_entered ? box.cx : (box.sx + box.ex) * 0.5f;
+    float mid_y = box.center_entered ? box.cy : (box.sy + box.ey) * 0.5f;
+    float mid_z = box.center_entered ? box.cz : (box.sz + box.ez) * 0.5f;
 
     float sub_sx = size_x / (float)nx;
     float sub_sz = size_z / (float)nz;
     float half_sub_y = size_y * 0.5f;
     float half_overlap = OBB_SPLIT_OVERLAP * 0.5f;
 
-    // Předvýpočet rotace (stejné pořadí Y -> X -> Z jako v debug vykreslování)
     float s_rx = sinf(box.rx), c_rx = cosf(box.rx);
     float s_ry = sinf(box.ry), c_ry = cosf(box.ry);
     float s_rz = sinf(box.rz), c_rz = cosf(box.rz);
 
     for (int ix = 0; ix < nx; ix++) {
-        // Přidání překryvu jen na vnitřních hranách, ať nenabyde vnější rozměr boxu
         float min_lx = -size_x * 0.5f + (float)ix * sub_sx - (ix > 0 ? half_overlap : 0.0f);
         float max_lx = -size_x * 0.5f + (float)(ix + 1) * sub_sx + (ix < nx - 1 ? half_overlap : 0.0f);
         float ox = (min_lx + max_lx) * 0.5f;
@@ -1107,31 +1136,37 @@ void add_collision_box_to_world(collision_box box) {
             float oz = (min_lz + max_lz) * 0.5f;
             float half_sub_z = (max_lz - min_lz) * 0.5f;
 
-            // Otočení lokálního offsetu (ox, 0, oz) do světových souřadnic
-            float x = ox;
-            float y = 0.0f;
-            float z = oz;
+            float x = ox, y = 0.0f, z = oz;
+            if (box.matrix_entered) {
+                x = box.im0 * ox + box.im2 * oz;
+                y = box.im3 * ox + box.im5 * oz;
+                z = box.im6 * ox + box.im8 * oz;
+            } else {
+                float x1 =  x * c_ry + z * s_ry;
+                float z1 = -x * s_ry + z * c_ry;
+                x = x1; z = z1;
 
-            // 1. Rotace Y
-            float x1 =  x * c_ry + z * s_ry;
-            float z1 = -x * s_ry + z * c_ry;
-            x = x1; z = z1;
+                float y1 = y * c_rx - z * s_rx;
+                float z2 = y * s_rx + z * c_rx;
+                y = y1; z = z2;
 
-            // 2. Rotace X
-            float y1 = y * c_rx - z * s_rx;
-            float z2 = y * s_rx + z * c_rx;
-            y = y1; z = z2;
-
-            // 3. Rotace Z
-            float x2 = x * c_rz - y * s_rz;
-            float y2 = x * s_rz + y * c_rz;
-            x = x2; y = y2;
+                float x2 = x * c_rz - y * s_rz;
+                float y2 = x * s_rz + y * c_rz;
+                x = x2; y = y2;
+            }
 
             float new_mid_x = mid_x + x;
             float new_mid_y = mid_y + y;
             float new_mid_z = mid_z + z;
 
-            collision_box sub_box = box; // zkopíruje rotaci, tření i ostatní parametry
+            collision_box sub_box = box;
+            sub_box.cx = new_mid_x;
+            sub_box.cy = new_mid_y;
+            sub_box.cz = new_mid_z;
+            sub_box.hx = half_sub_x;
+            sub_box.hy = half_sub_y;
+            sub_box.hz = half_sub_z;
+
             sub_box.sx = new_mid_x - half_sub_x;
             sub_box.ex = new_mid_x + half_sub_x;
             sub_box.sy = new_mid_y - half_sub_y;
@@ -1504,11 +1539,53 @@ void create_ramp(float x, float y, float z, int steps, float width, float thickn
         create_ramp_x(x,  y,  z,  steps,  width,  thickness,  length,  angle,  Yrot,  friction, 0.0f);
     }
 }
-void create_ramp(float x, float y, float z, int steps, float width, float thickness, float length, float angle, float Yrot, float friction, float startangle){
-    if (Yrot==0.0f || abs(Yrot)==180.0f){
-        create_ramp_z(x,  y,  z,  steps,  width,  thickness,  length,  angle,  Yrot,  friction, startangle);
-    } else {
-        create_ramp_x(x,  y,  z,  steps,  width,  thickness,  length,  angle,  Yrot,  friction, startangle);
+void create_ramp(float x, float y, float z, int steps, float width, float thickness, float length, float angle, float Yrot, float friction, float startangle) {
+    if (steps <= 0) return;
+
+    float stepDiff = angle / (float)steps;
+    float ang = startangle + stepDiff * 0.5f;
+
+    // Směr v XZ rovině (Yrot = 0 -> +Z, 90 -> +X, 180 -> -Z, 270 -> -X)
+    float radY = Yrot / RAD_DEG;
+    float dirX = sinf(radY);
+    float dirZ = cosf(radY);
+
+    // Offset ze středu horní startovní hrany do středu 1. kostky (podél normály dolů)
+    float radA = ang / RAD_DEG;
+    float halfT = thickness * 0.5f;
+    float halfL = length * 0.5f;
+    float dist = sinf(radA) * halfT;
+    float yp   = -cosf(radA) * halfT;
+
+    for (int i = 0; i < steps; i++) {
+        float worldX = x + dist * dirX;
+        float worldZ = z + dist * dirZ;
+        float worldY = y + yp;
+
+        // Pro pořadí rotací v enginu: nejprve X, pak Y (při rz = 0 se aplikuje R_y * R_x)
+ float radPitch = ang / RAD_DEG;
+float rx = -asinf(sinf(radPitch) * cosf(radY));
+float rz = atan2f(sinf(radPitch) * sinf(radY), cosf(radPitch));
+
+// Kompenzace drobného natočení v XZ, které způsobí kombinace Rx * Rz
+float fx = cosf(radPitch) * sinf(radY);
+float fy = sinf(radPitch);
+float fz = cosf(radPitch) * cosf(radY);
+float y1 = fy * cosf(-rx) - fz * sinf(-rx);
+float z1 = fy * sinf(-rx) + fz * cosf(-rx);
+float ux = fx * cosf(-rz) - y1 * sinf(-rz);
+float ry = atan2f(ux, z1);
+
+create_cube(worldX, worldY, worldZ, width, thickness, length, rx * RAD_DEG, ry * RAD_DEG, rz * RAD_DEG, 3, friction);
+        float nextAng = ang + stepDiff;
+        float nextRad = nextAng / RAD_DEG;
+
+        // Přesné navázání horních ploch hranou na hranu
+        dist += halfL * (cosf(radA) + cosf(nextRad)) + halfT * (sinf(nextRad) - sinf(radA));
+        yp   += halfL * (sinf(radA) + sinf(nextRad)) - halfT * (cosf(nextRad) - cosf(radA));
+
+        ang = nextAng;
+        radA = nextRad;
     }
 }
 void create_loop(float x, float y, float z, int steps, float width, float thickness, float length, float friction) {
@@ -2148,6 +2225,7 @@ void clear_chunk(int cz, int cx, bool permanent_ones = false) {
     }
     c->objects.clear();
     c->object_poses.clear();
+    c->object_rots.clear();
     if (permanent_ones) {
         c->permanent = false;
     }
@@ -2184,7 +2262,6 @@ void clear_chunks(bool completely=true){
             clear_chunk(i,j, completely);
         }   
     }
-    clear_chunks_heightmap();
     chunks_with_static_buffers.clear();
     chaloupky.clear();
     chunks_loaded=0;

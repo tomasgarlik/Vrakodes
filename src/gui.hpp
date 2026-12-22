@@ -1101,6 +1101,462 @@ bool render_hud(){
     log("render hud done");
     return false;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+void apply_map_changes(){
+    clear_chunks(false);
+    static_plan.clear();
+    check_static_objects_update(static_plan);
+    apply_map_from_editor();
+    init_collision_boxes();
+}
+
+// Stav editoru (editor_tree_dirty je v global_vars.hpp)
+static bool editor_world_dirty = false;
+#include <map>
+
+struct TreeItem {
+    int idx;
+    std::string label;
+};
+
+struct FolderNode {
+    std::map<std::string, FolderNode> children; // složky seřazené abecedně
+    std::vector<TreeItem> items;                // objekty přímo v této složce
+};
+
+static FolderNode object_tree_root;
+static int selected_idx = -1;
+static char editor_filter[64] = "";
+
+static bool open_add_obj_popup = false;
+static int add_popup_step = 0; // 0 = výběr type, 1 = zadání hodnot
+static editorObject add_draft = {};
+
+// Rozdělí "fjdk/a/mlem" na {"fjdk", "a", "mlem"} (ignoruje prázdné části a "\")
+static std::vector<std::string> split_name_path(const std::string& raw) {
+    std::vector<std::string> parts;
+    std::string current;
+    for (char ch : raw) {
+        if (ch == '/' || ch == '\\') {
+            if (!current.empty()) {
+                parts.push_back(current);
+                current.clear();
+            }
+        } else {
+            current += ch;
+        }
+    }
+    if (!current.empty()) {
+        parts.push_back(current);
+    }
+    return parts;
+}
+
+static void rebuild_objects_tree(FolderNode& root) {
+    root = FolderNode{};
+    for (int i = 0; i < static_cast<int>(editorObjects.size()); ++i) {
+        const auto& eo = editorObjects[i];
+        std::vector<std::string> parts = split_name_path(eo.name);
+
+        if (parts.empty()) {
+            // Prázdné name -> kořenová úroveň se záložním názvem
+            root.items.push_back({ i, eo.type + " #" + std::to_string(i) });
+            continue;
+        }
+
+        FolderNode* node = &root;
+        // Všechny části kromě poslední vytvoří/otevřou složky (groupy)
+        for (size_t p = 0; p + 1 < parts.size(); ++p) {
+            node = &node->children[parts[p]];
+        }
+        node->items.push_back({ i, parts.back() });
+    }
+}
+
+static void draw_folder_node(const FolderNode& node, int& current_idx) {
+    for (const auto& kv : node.children) {
+        if (ImGui::TreeNode(kv.first.c_str())) {
+            draw_folder_node(kv.second, current_idx);
+            ImGui::TreePop();
+        }
+    }
+
+    for (const auto& item : node.items) {
+        ImGui::PushID(item.idx);
+        if (ImGui::Selectable(item.label.c_str(), item.idx == current_idx)) {
+            current_idx = item.idx;
+        }
+        ImGui::PopID();
+    }
+}
+
+// Výchozí hodnoty pro nově přidaný objekt podle typu
+static editorObject make_default_object(const std::string& type) {
+    editorObject eo = {};
+    eo.type = type;
+    eo.size = { 1.0f, 1.0f, 1.0f };
+    eo.friction = 0.5f;
+    eo.cast_shadow = true;
+
+    if (type == "tree_rect" || type == "bush_rect") {
+        eo.count = 10;
+        eo.start = { 0, 0 };
+        eo.end = { 10, 10 };
+    } else if (type == "ramp") {
+        eo.size = { 5.0f, 1.0f, 2.0f };
+        eo.segments = 5;
+        eo.angle = 30.0f;
+    } else if (type == "loop") {
+        eo.segments = 30;
+        eo.width = 10.0f;
+        eo.thickness = 2.0f;
+        eo.length = 3.0f;
+        eo.friction = 0.7f;
+    } else if (type == "slope") {
+        eo.size = { 10.0f, 0.0f, 10.0f };
+        eo.slope_y = { 0, 10 };
+    } else if (type == "model") {
+        eo.model_id = 0;
+        eo.pos = { 0.0f, 0.0f, 0.0f };
+        eo.rot = { 0.0f, 0.0f, 0.0f };
+        eo.obbs={};
+    }
+    return eo;
+}
+
+// Vykreslí pole pro Name + parametry podle eo.type (použije se v inspectoru i v + okně)
+static bool draw_object_fields(editorObject& eo, bool* name_committed = nullptr) {
+    bool changed = false;
+
+    char name_buf[256];
+    std::strncpy(name_buf, eo.name.c_str(), sizeof(name_buf) - 1);
+    name_buf[sizeof(name_buf) - 1] = '\0';
+    if (ImGui::InputText("Name", name_buf, sizeof(name_buf))) {
+        eo.name = name_buf;
+    }
+    if (name_committed && ImGui::IsItemDeactivatedAfterEdit()) {
+        *name_committed = true;
+    }
+
+    ImGui::Separator();
+
+    if (eo.type == "cube") {
+        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.1f);
+        changed |= ImGui::DragFloat3("Size", &eo.size.x, 0.1f, 0.01f, 1000.0f);
+        changed |= ImGui::DragFloat3("Rot", &eo.rot.x, 0.5f);
+        changed |= ImGui::InputInt("Texture", &eo.texture);
+        changed |= ImGui::SliderFloat("Friction", &eo.friction, 0.0f, 2.0f);
+        changed |= ImGui::Checkbox("Cast shadow", &eo.cast_shadow);
+
+    } else if (eo.type == "tree_rect" || eo.type == "bush_rect") {
+        changed |= ImGui::DragInt("Count", &eo.count, 1.0f, 1, 5000);
+        changed |= ImGui::DragInt2("Start [X, Z]", &eo.start.x);
+        changed |= ImGui::DragInt2("End [X, Z]", &eo.end.x);
+
+    } else if (eo.type == "klady") {
+        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.1f);
+        ImGui::TextDisabled("Pozn.: použije se hlavně X a Z.");
+
+    } else if (eo.type == "ramp") {
+        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.1f);
+        changed |= ImGui::DragFloat3("Size", &eo.size.x, 0.1f, 0.01f, 500.0f);
+        changed |= ImGui::DragInt("Segments", &eo.segments, 0.2f, 1, 200);
+        changed |= ImGui::DragFloat("Angle", &eo.angle, 0.5f);
+        changed |= ImGui::DragFloat("Start angle", &eo.start_angle, 0.5f);
+        changed |= ImGui::DragFloat("Rot Y", &eo.rot.y, 0.5f);
+        changed |= ImGui::SliderFloat("Friction", &eo.friction, 0.0f, 2.0f);
+
+    } else if (eo.type == "loop") {
+        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.1f);
+        changed |= ImGui::DragInt("Steps", &eo.segments, 0.2f, 1, 200);
+        changed |= ImGui::DragFloat("Width", &eo.width, 0.1f);
+        changed |= ImGui::DragFloat("Thickness", &eo.thickness, 0.1f);
+        changed |= ImGui::DragFloat("Length", &eo.length, 0.1f);
+        changed |= ImGui::SliderFloat("Friction", &eo.friction, 0.0f, 2.0f);
+
+    } else if (eo.type == "retarder" || eo.type == "stopsign") {
+        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.1f);
+        changed |= ImGui::DragFloat("Rot Y", &eo.rot.y, 0.5f);
+
+    } else if (eo.type == "slope") {
+        int s_pos[2]  = { static_cast<int>(eo.pos.x), static_cast<int>(eo.pos.z) };
+        int s_size[2] = { static_cast<int>(eo.size.x), static_cast<int>(eo.size.z) };
+
+        if (ImGui::DragInt2("Start [X, Z]", s_pos)) {
+            eo.pos.x = static_cast<float>(s_pos[0]);
+            eo.pos.z = static_cast<float>(s_pos[1]);
+            changed = true;
+        }
+        if (ImGui::DragInt2("Size [X, Z]", s_size, 1.0f, 1, 4096)) {
+            eo.size.x = static_cast<float>(s_size[0]);
+            eo.size.z = static_cast<float>(s_size[1]);
+            changed = true;
+        }
+        if (ImGui::DragInt2("Y [start, end]", &eo.slope_y.x)) {
+            eo.pos.y = static_cast<float>(eo.slope_y.x);
+            changed = true;
+        }
+    } else if (eo.type == "model") {
+        if (ImGui::InputInt("Model ID", &eo.model_id)) {
+            if (eo.model_id < 0) eo.model_id = 0;
+            if (!objects.empty() && eo.model_id >= static_cast<int>(objects.size())) {
+                eo.model_id = static_cast<int>(objects.size()) - 1;
+            }
+            changed = true;
+        }
+        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.1f);
+        changed |= ImGui::DragFloat3("Rot", &eo.rot.x, 0.5f);
+
+        ImGui::Separator();
+        ImGui::Text("OBB boxy (%zu)", eo.obbs.size());
+
+        int delete_obb_idx = -1;
+        for (int i = 0; i < static_cast<int>(eo.obbs.size()); ++i) {
+            collision_box& b = eo.obbs[i];
+            ImGui::PushID(i); // oddělí ID widgetů mezi jednotlivými boxy
+
+            char header[32];
+            std::snprintf(header, sizeof(header), "OBB #%d", i);
+            if (ImGui::CollapsingHeader(header, ImGuiTreeNodeFlags_DefaultOpen)) {
+                changed |= ImGui::DragFloat3("Center (lok.)", &b.cx, 0.1f);
+                changed |= ImGui::DragFloat3("Scale", &b.hx, 0.1f, 0.01f, 1000.0f);
+                changed |= ImGui::DragFloat3("Rot", &b.rx, 0.5f);
+                changed |= ImGui::SliderFloat("Friction", &b.friction, 0.0f, 2.0f);
+
+                if (ImGui::Button("Smazat box")) {
+                    delete_obb_idx = i;
+                }
+            }
+
+            ImGui::PopID();
+        }
+
+        if (delete_obb_idx >= 0) {
+            eo.obbs.erase(eo.obbs.begin() + delete_obb_idx);
+            changed = true;
+        }
+
+        if (ImGui::Button("+ Přidat OBB box")) {
+            collision_box nb = {};
+            nb.center_entered = true;
+            nb.cx = 0.0f; nb.cy = 0.0f; nb.cz = 0.0f;
+            nb.hx = 1.0f; nb.hy = 1.0f; nb.hz = 1.0f; // výchozí scale 1×1×1
+            nb.rx = 0.0f; nb.ry = 0.0f; nb.rz = 0.0f;
+            nb.friction = 0.5f;
+            eo.obbs.push_back(nb);
+            changed = true;
+        }
+    }
+
+    return changed;
+}
+
+void draw_editor_right_panel(float menu_bar_height) {
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float panel_w = 340.0f;
+
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x - panel_w, vp->Pos.y + menu_bar_height), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ImVec2(panel_w, vp->Size.y - menu_bar_height), ImGuiCond_Always);
+
+    ImGuiWindowFlags panel_flags =
+        ImGuiWindowFlags_NoMove |
+        ImGuiWindowFlags_NoResize |
+        ImGuiWindowFlags_NoCollapse;
+
+    if (!ImGui::Begin("Editor", nullptr, panel_flags)) {
+        ImGui::End();
+        return;
+    }
+
+    // =========================================================================
+    // 1. HORNÍ ČÁST: BROWSER (Objects)
+    // =========================================================================
+    const float browser_h = ImGui::GetContentRegionAvail().y * 0.45f;
+    ImGui::BeginChild("##editor_browser", ImVec2(0.0f, browser_h), true);
+
+    ImGui::InputText("Hledat", editor_filter, sizeof(editor_filter));
+
+    if (ImGui::CollapsingHeader("Objects", ImGuiTreeNodeFlags_DefaultOpen)) {
+        ImGui::PushID("objs");
+
+        if (editor_filter[0] != '\0') {
+            for (int i = 0; i < static_cast<int>(editorObjects.size()); ++i) {
+                const auto& eo = editorObjects[i];
+                const std::string display = eo.name.empty()
+                    ? (eo.type + " #" + std::to_string(i))
+                    : eo.name;
+                if (display.find(editor_filter) != std::string::npos ||
+                    eo.type.find(editor_filter) != std::string::npos ||
+                    (eo.type == "model" && std::to_string(eo.model_id).find(editor_filter) != std::string::npos)) {
+                    ImGui::PushID(i);
+                    if (ImGui::Selectable(display.c_str(), i == selected_idx)) {
+                        selected_idx = i;
+                    }
+                    ImGui::PopID();
+                }
+            }
+        } else {
+            if (editor_tree_dirty) {
+                rebuild_objects_tree(object_tree_root);
+                editor_tree_dirty = false;
+            }
+            draw_folder_node(object_tree_root, selected_idx);
+        }
+
+        ImGui::Spacing();
+        if (ImGui::Button("+##add_object", ImVec2(-1.0f, 0.0f))) {
+            add_popup_step = 0;
+            open_add_obj_popup = true;
+        }
+
+        ImGui::PopID();
+    }
+
+    ImGui::EndChild();
+
+    // =========================================================================
+    // 2. DOLNÍ ČÁST: PARAMETRY VYBRANÉHO OBJEKTU
+    // =========================================================================
+    ImGui::BeginChild("##editor_inspector", ImVec2(0.0f, 0.0f), true);
+
+    bool do_duplicate = false;
+    bool do_delete = false;
+
+    if (selected_idx >= 0 && selected_idx < static_cast<int>(editorObjects.size())) {
+        editorObject& eo = editorObjects[selected_idx];
+
+        ImGui::Text("%s  (#%d)", eo.type.c_str(), selected_idx);
+        if (ImGui::Button("Duplikovat")) do_duplicate = true;
+        ImGui::SameLine();
+        if (ImGui::Button("Smazat")) do_delete = true;
+        ImGui::Separator();
+
+        bool name_committed = false;
+        if (draw_object_fields(eo, &name_committed)) {
+            editor_world_dirty = true;
+        }
+        if (name_committed) {
+            editor_tree_dirty = true;
+        }
+    } else {
+        ImGui::TextDisabled("Vyber položku v sekci Objects.");
+    }
+
+    if (do_duplicate) {
+        editorObject copy = editorObjects[selected_idx];
+        if (!copy.name.empty()) copy.name += "_copy";
+        editorObjects.push_back(copy);
+        selected_idx = static_cast<int>(editorObjects.size()) - 1;
+        editor_tree_dirty = true;
+        editor_world_dirty = true;
+    } else if (do_delete) {
+        editorObjects.erase(editorObjects.begin() + selected_idx);
+        if (selected_idx >= static_cast<int>(editorObjects.size())) {
+            selected_idx = static_cast<int>(editorObjects.size()) - 1;
+        }
+        editor_tree_dirty = true;
+        editor_world_dirty = true;
+    }
+
+    // Nechá tlačítko viditelné i po smazání posledního objektu
+    ImGui::Separator();
+    if (ImGui::Button(editor_world_dirty ? "Rebuild (neaplikované změny)" : "Rebuild")) {
+        apply_map_changes();
+        editor_world_dirty = false;
+    }
+
+    ImGui::EndChild();
+
+    // =========================================================================
+    // 3. POPUP: PŘIDAT OBJECT (2 kroky: type -> hodnoty)
+    // =========================================================================
+    if (open_add_obj_popup) {
+        ImGui::OpenPopup("Přidat object");
+        open_add_obj_popup = false;
+    }
+
+    if (ImGui::BeginPopupModal("Přidat object", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+        if (add_popup_step == 0) {
+            static const char* const kTypes[] = {
+                "model", "cube", "tree_rect", "bush_rect", "klady",
+                "ramp", "loop", "retarder", "stopsign", "slope"
+            };
+
+            ImGui::Text("1. Vyber typ objektu:");
+            ImGui::Separator();
+            for (const char* t : kTypes) {
+                if (ImGui::Button(t, ImVec2(220.0f, 0.0f))) {
+                    add_draft = make_default_object(t);
+                    add_popup_step = 1;
+                }
+            }
+            ImGui::Separator();
+            if (ImGui::Button("Zrušit", ImVec2(220.0f, 0.0f))) {
+                ImGui::CloseCurrentPopup();
+            }
+        } else {
+            ImGui::Text("2. Zadej hodnoty pro: %s", add_draft.type.c_str());
+            ImGui::Separator();
+            draw_object_fields(add_draft);
+            ImGui::Separator();
+            if (ImGui::Button("Zpět")) add_popup_step = 0;
+            ImGui::SameLine();
+            if (ImGui::Button("Přidat")) {
+                editorObjects.push_back(add_draft);
+                selected_idx = static_cast<int>(editorObjects.size()) - 1;
+                editor_tree_dirty = true;
+                editor_world_dirty = true;
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Zrušit")) {
+                ImGui::CloseCurrentPopup();
+            }
+        }
+        ImGui::EndPopup();
+    }
+
+    ImGui::End();
+}
 void render_imgui(){
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
@@ -1111,8 +1567,8 @@ void render_imgui(){
 
 
 
-if (render_imgui && menu_type==MENU_TYPE_PAUSE){
-    if (show_more_menu){
+
+    if (show_more_menu && menu_type==MENU_TYPE_PAUSE){
         ImGui::Begin("Extra functions");
 
         // 1. Tlačítko, které po kliknutí vyvolá popup menu
@@ -1155,6 +1611,31 @@ if (render_imgui && menu_type==MENU_TYPE_PAUSE){
                 if (driving_car>=cars.size()){
                     driving_car--;
                 }
+            }
+            if (ImGui::BeginMenu("Tower vehicle...")) {
+                static int num_clones = 3;
+                static float spacing = 2.0f;
+                ImGui::InputInt("Number of clones", &num_clones);
+                ImGui::InputFloat("Spacing", &spacing);
+                if (num_clones < 1) num_clones = 1;
+
+                if (ImGui::Button("Make")) {
+                    if (driving_car >= 0 && driving_car < static_cast<int>(cars.size())) {
+                        const size_t src = static_cast<size_t>(driving_car);
+                        cars.reserve(cars.size() + static_cast<size_t>(num_clones));
+
+                        for (int i = 1; i <= num_clones; i++) {
+                            cars.push_back(cars[src]); // kopie jde rovnou na heap, ne na stack
+                            cardata& new_car = cars.back();
+                            for (int j = 0; j < new_car.points_count; j++) {
+                                new_car.points[j].y += static_cast<float>(i) * spacing;
+                            }
+                        }
+                    }
+                    // calculate_car_deformation();
+				    create_car_buffers();
+                }
+                ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Change engine power")) {
                 ImGui::SliderFloat("Multiplyer", &slider_val, 0.2f, 5.0f);
@@ -1330,9 +1811,52 @@ if (render_imgui && menu_type==MENU_TYPE_PAUSE){
 
         ImGui::End();
     }
+    if (editor_mode){
+        float menu_bar_height = 0.0f;
 
-}
+        if (ImGui::BeginMainMenuBar()) {
+            menu_bar_height = ImGui::GetWindowSize().y;
 
+            if (ImGui::BeginMenu("Soubor")) {
+                if (ImGui::MenuItem("Save map", "")) {
+                    // save_map_json(current_map_path);
+                    save_map(map_name);
+                }
+                if (ImGui::MenuItem("Znovu načíst JSON", "Ctrl+R")) {
+                    // load_map_json(current_map_path);
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Zavřít editor", "F2")) {
+                    editor_mode = false;
+                }
+                ImGui::EndMenu();
+            }
+
+            if (ImGui::BeginMenu("Přidat")) {
+                if (ImGui::MenuItem("Cube")) { /* přidat před kameru */ }
+                if (ImGui::MenuItem("Ramp")) { /* přidat před kameru */ }
+                if (ImGui::MenuItem("Loop")) { /* přidat před kameru */ }
+                ImGui::Separator();
+                if (ImGui::MenuItem("Retarder")) { /* ... */ }
+                if (ImGui::MenuItem("Stopsign")) { /* ... */ }
+                ImGui::EndMenu();
+            }
+
+            if (ImGui::BeginMenu("Zobrazení")) {
+                // Automaticky přepíná bool a zobrazuje fajfku
+                // ImGui::MenuItem("Debug okno", "F3", &show_debug);
+                // ImGui::MenuItem("Kolizní boxy", nullptr, &show_colliders);
+                ImGui::EndMenu();
+            }
+
+            // Volitelný text / stav přímo na liště
+            ImGui::Separator();
+            // ImGui::Text("Mapa: %s", current_map_path.c_str());
+
+            ImGui::EndMainMenuBar();
+        }
+        draw_editor_right_panel(50);
+    }
     
     // 3. Render
     ImGui::Render();

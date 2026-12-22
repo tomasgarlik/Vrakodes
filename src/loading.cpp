@@ -1174,10 +1174,53 @@ bool apply_heightmap_image(const std::string& path,
     stbi_image_free(data16);
     return true;
 }
+// Postaví matici Local -> World (odpovídá 'im' v update_collision_box: Y -> X -> Z, radiány)
+void build_local_to_world_rot(float rx, float ry, float rz, float out[9]) {
+    const float cx = cosf(-rx), sx = sinf(-rx);
+    const float cy = cosf(-ry), sy = sinf(-ry);
+    const float cz = cosf(-rz), sz = sinf(-rz);
 
+    // Nejprve m = World -> Local
+    const float m0 = cy * cz + sy * sx * sz;   const float m1 = -cy * sz + sy * sx * cz;  const float m2 = sy * cx;
+    const float m3 = cx * sz;                  const float m4 = cx * cz;                  const float m5 = -sx;
+    const float m6 = -sy * cz + cy * sx * sz;  const float m7 = sy * sz + cy * sx * cz;   const float m8 = cy * cx;
+
+    // Transpozice -> im = Local -> World
+    out[0] = m0; out[1] = m3; out[2] = m6;
+    out[3] = m1; out[4] = m4; out[5] = m7;
+    out[6] = m2; out[7] = m5; out[8] = m8;
+}
+
+// Násobení 3x3 matic (row-major)
+void mul_mat3(const float a[9], const float b[9], float out[9]) {
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 3; ++c) {
+            out[r * 3 + c] =
+                a[r * 3 + 0] * b[0 * 3 + c] +
+                a[r * 3 + 1] * b[1 * 3 + c] +
+                a[r * 3 + 2] * b[2 * 3 + c];
+        }
+    }
+}
+
+// Doplní aproximované rx, ry, rz z matice m (kdyby je četlo něco mimo matici)
+void extract_euler_from_m(const float m[9], float& rx, float& ry, float& rz) {
+    const float sin_rx = std::clamp(m[5], -1.0f, 1.0f);
+    rx = asinf(sin_rx);
+    if (fabsf(sin_rx) < 0.99999f) {
+        ry = -atan2f(m[2], m[8]);
+        rz = -atan2f(m[3], m[4]);
+    } else {
+        // Gimbal lock (rx = +-90°)
+        ry = -atan2f(-m[6], m[0]);
+        rz = 0.0f;
+    }
+}
 } // namespace
-
 bool load_map(const std::string& json_path) {
+    editor_tree_dirty = true;
+    editorObjects.clear();
+
     std::ifstream in(json_path);
     if (!in.is_open()) {
         std::printf("ERROR: cannot open map JSON '%s'\n", json_path.c_str());
@@ -1200,16 +1243,14 @@ bool load_map(const std::string& json_path) {
             MAP_SIZE = pr.value("size", MAP_SIZE);
             int spawn[2] = { 30, 30 };
             read_ivec2(pr, "spawn", spawn);
-            x_pos=spawn[0];
-            z_pos=spawn[1];
+            x_pos = spawn[0];
+            z_pos = spawn[1];
         }
-        // Pokud potřebuješ po změně MAP_SIZE realokovat/vyčistit heightmapu, zavolej to tady.
 
         // 2. Textury (auto-detekce PNG / BMP)
         if (data.contains("textures") && data["textures"].is_array()) {
             std::printf("loading textures...\n");
             for (size_t i = 0; i < data["textures"].size(); ++i) {
-                // Pokud je `textures` fixní C pole, přidej si sem kontrolu (i < MAX_TEXTURES).
                 const std::string rel = data["textures"][i].get<std::string>();
                 const std::string full = resolve_path(base_dir, rel);
                 const std::string ext = get_lower_ext(full);
@@ -1246,17 +1287,17 @@ bool load_map(const std::string& json_path) {
         }
 
         // 4. Definice objektů (high-poly + low-poly)
-        if (data.contains("objects") && data["objects"].is_array()) {
+        if (data.contains("models") && data["models"].is_array()) {
             std::printf("loading objects...\n");
             objects.clear();
             lqobjects.clear();
 
-            for (const json& obj : data["objects"]) {
+            for (const json& obj : data["models"]) {
                 const std::string mesh_rel = obj.value("mesh", "");
                 const std::string tex_rel = obj.value("texture", "");
                 const std::string meshlq_rel = obj.value("meshlq", mesh_rel);
                 const std::string lqtex_rel = obj.value("lqtexture", tex_rel);
-                const bool lod_hide = obj.value("lod_hide", false); // volitelné pole navíc
+                const bool lod_hide = obj.value("lod_hide", false);
 
                 const std::string mesh = resolve_path(base_dir, mesh_rel);
                 const std::string tex = resolve_path(base_dir, tex_rel);
@@ -1268,29 +1309,15 @@ bool load_map(const std::string& json_path) {
             }
         }
 
-        // 5. Rozmístěné objekty: [object_id, x, y, z]
-        if (data.contains("objects_placed") && data["objects_placed"].is_array()) {
-            for (const json& item : data["objects_placed"]) {
-                if (!item.is_array() || item.size() < 4) continue;
 
-                const int id = item[0].get<int>();
-                const float x = item[1].get<float>();
-                const float y = item[2].get<float>();
-                const float z = item[3].get<float>();
-
-                if (id < 0 || id >= static_cast<int>(objects.size())) {
-                    std::printf("WARNING: objects_placed invalid object_id %d\n", id);
-                    continue;
-                }
-                add_object_to_world(x, y, z, id);
-            }
-        }
-
-        // 6. Generátory geometrie (zatím "cube")
-        // 6. Generátory geometrie
-        if (data.contains("object_generators") && data["object_generators"].is_array()) {
-            for (const json& gen : data["object_generators"]) {
+        // 6. Generátory geometrie do editorObjects
+        if (data.contains("objects") && data["objects"].is_array()) {
+            for (const json& gen : data["objects"]) {
                 const std::string type = gen.value("type", "");
+                const std::string name = gen.value("name", "");
+                editorObject eo = {};
+                eo.type = type;
+                eo.name = name.empty() ? type : name;
 
                 if (type == "cube") {
                     float pos[3] = { 0.0f, 0.0f, 0.0f };
@@ -1299,14 +1326,13 @@ bool load_map(const std::string& json_path) {
                     read_vec3(gen, "pos", pos);
                     read_vec3(gen, "size", size);
                     read_vec3(gen, "rot", rot);
-                    const float friction = gen.value("friction", 0.5f);
-                    const int tex_id = gen.value("texture", 0);
-                    const bool cast_shadow = gen.value("cast_shadow", true);
 
-                    create_cube(pos[0], pos[1], pos[2],
-                                size[0], size[1], size[2],
-                                rot[0], rot[1], rot[2],
-                                tex_id, friction, cast_shadow);
+                    eo.pos = { pos[0], pos[1], pos[2] };
+                    eo.size = { size[0], size[1], size[2] };
+                    eo.rot = { rot[0], rot[1], rot[2] };
+                    eo.friction = gen.value("friction", 0.5f);
+                    eo.texture = gen.value("texture", 0);
+                    eo.cast_shadow = gen.value("cast_shadow", true);
 
                 } else if (type == "tree_rect" || type == "bush_rect") {
                     int start[2] = { 0, 0 };
@@ -1315,21 +1341,9 @@ bool load_map(const std::string& json_path) {
                         std::printf("WARNING: generator '%s' missing valid start/end\n", type.c_str());
                         continue;
                     }
-                    const int min_x = std::min(start[0], end[0]);
-                    const int max_x = std::max(start[0], end[0]);
-                    const int min_z = std::min(start[1], end[1]);
-                    const int max_z = std::max(start[1], end[1]);
-
-                    const int count = gen.value("count", 1);
-                    for (int i = 0; i < count; ++i) {
-                        const int x = randint(min_x, max_x);
-                        const int z = randint(min_z, max_z);
-                        if (type == "tree_rect") {
-                            add_tree(x, z);
-                        } else {
-                            add_bush(x, z);
-                        }
-                    }
+                    eo.start = { start[0], start[1] };
+                    eo.end = { end[0], end[1] };
+                    eo.count = gen.value("count", 1);
 
                 } else if (type == "klady") {
                     float pos[3] = { 0.0f, 0.0f, 0.0f };
@@ -1337,7 +1351,7 @@ bool load_map(const std::string& json_path) {
                         std::printf("WARNING: generator 'klady' missing valid pos\n");
                         continue;
                     }
-                    add_klady(pos[0], pos[2]);
+                    eo.pos = { pos[0], pos[1], pos[2] };
 
                 } else if (type == "ramp") {
                     float pos[3] = { 0.0f, 0.0f, 0.0f };
@@ -1346,32 +1360,26 @@ bool load_map(const std::string& json_path) {
                         std::printf("WARNING: generator 'ramp' missing valid pos/size\n");
                         continue;
                     }
-                    const int segments = gen.value("segments", 1);
-                    const float angle = gen.value("angle", 0.0f);
-                    const float rot_y = gen.value("rot_y", 0.0f);
-                    const float friction = gen.value("friction", 0.5f);
-                    const float start_angle = gen.value("start_angle", 0.0f);
-
-                    create_ramp(pos[0], pos[1], pos[2],
-                                segments,
-                                size[0], size[1], size[2],
-                                angle, rot_y, friction, start_angle);
+                    eo.pos = { pos[0], pos[1], pos[2] };
+                    eo.size = { size[0], size[1], size[2] };
+                    eo.segments = gen.value("segments", 1);
+                    eo.angle = gen.value("angle", 0.0f);
+                    eo.rot.y = gen.value("rot_y", 0.0f);
+                    eo.friction = gen.value("friction", 0.5f);
+                    eo.start_angle = gen.value("start_angle", 0.0f);
 
                 } else if (type == "loop") {
                     float pos[3] = { 0.0f, 0.0f, 0.0f };
-                    if (!read_vec3(gen, "pos", pos) ||
-                        !gen.contains("params") || !gen["params"].is_array() || gen["params"].size() < 4) {
-                        std::printf("WARNING: generator 'loop' missing valid pos/params\n");
+                    if (!read_vec3(gen, "pos", pos)) {
+                        std::printf("WARNING: generator 'loop' missing valid pos\n");
                         continue;
                     }
-                    const int segments = gen.value("segments", 1);
-                    const float p0 = gen["params"][0].get<float>();
-                    const float p1 = gen["params"][1].get<float>();
-                    const float p2 = gen["params"][2].get<float>();
-                    const float p3 = gen["params"][3].get<float>();
-
-                    create_loop(pos[0], pos[1], pos[2],
-                                segments, p0, p1, p2, p3);
+                    eo.pos = { pos[0], pos[1], pos[2] };
+                    eo.segments = gen.value("steps", 1);
+                    eo.width = gen.value("width", 10.0f);
+                    eo.thickness = gen.value("thickness", 2.0f);
+                    eo.length = gen.value("length", 3.0f);
+                    eo.friction = gen.value("friction", 0.7f);
 
                 } else if (type == "retarder" || type == "stopsign") {
                     float pos[3] = { 0.0f, 0.0f, 0.0f };
@@ -1379,34 +1387,73 @@ bool load_map(const std::string& json_path) {
                         std::printf("WARNING: generator '%s' missing valid pos\n", type.c_str());
                         continue;
                     }
-                    const float rot_y = gen.value("rot_y", 0.0f);
-                    if (type == "retarder") {
-                        add_retarder(pos[0], pos[1], pos[2], rot_y);
-                    } else {
-                        add_stopsign(pos[0], pos[1], pos[2], rot_y);
-                    }
+                    eo.pos = { pos[0], pos[1], pos[2] };
+                    eo.rot.y = gen.value("rot_y", 0.0f);
 
                 } else if (type == "slope") {
-                    int pos[2] = { 0, 0}; //start pos
-                    int size[2] = { 1, 1}; //size
-                    int y[2] = { 0, 0 }; //start y and end y
+                    int pos[2] = { 0, 0 };
+                    int size[2] = { 1, 1 };
+                    int y[2] = { 0, 0 };
                     read_ivec2(gen, "pos", pos);
                     read_ivec2(gen, "size", size);
                     read_ivec2(gen, "y", y);
 
-                    for (int i = 0; i < size[0]; i++) {
-                        for (int j = 0; j < size[1]; j++) {
-                            // Výpočet lineární interpolace výšky (t od 0.0 do 1.0)
-                            float t = (size[1] > 1) ? (float)j / (size[1] - 1) : 0.0f;
-                            float current_y = y[0] + (y[1] - y[0]) * t;
+                    eo.pos.x = static_cast<float>(pos[0]);
+                    eo.pos.y = static_cast<float>(y[0]);
+                    eo.pos.z = static_cast<float>(pos[1]);
+                    eo.size.x = static_cast<float>(size[0]);
+                    eo.size.z = static_cast<float>(size[1]);
+                    eo.slope_y = { y[0], y[1] };
 
-                            // Nastavení výšky na globální pozici
-                            set_heightmap_height(pos[0] + i, pos[1] + j, current_y);
+                } else if (type == "model") {
+                    float pos[3] = { 0.0f, 0.0f, 0.0f };
+                    float rot[3] = { 0.0f, 0.0f, 0.0f };
+                    if (!read_vec3(gen, "pos", pos)) {
+                        std::printf("WARNING: object 'model' missing valid pos\n");
+                        continue;
+                    }
+                    read_vec3(gen, "rot", rot); // volitelné, u starých map zůstane {0, 0, 0}
+
+                    const int model_id = gen.value("model_id", 0);
+                    if (model_id < 0 || model_id >= static_cast<int>(objects.size())) {
+                        std::printf("WARNING: object 'model' invalid model_id %d\n", model_id);
+                        continue;
+                    }
+
+                    eo.model_id = model_id;
+                    eo.pos = { pos[0], pos[1], pos[2] };
+                    eo.rot = { rot[0], rot[1], rot[2] };
+
+                    if (gen.contains("obbs") && gen["obbs"].is_array()) {
+                        for (const json& obb_json : gen["obbs"]) {
+                            if (!obb_json.is_object()) continue;
+
+                            float center[3] = { 0.0f, 0.0f, 0.0f };
+                            float scale[3]  = { 1.0f, 1.0f, 1.0f };
+                            float obb_rot[3] = { 0.0f, 0.0f, 0.0f };
+
+                            read_vec3(obb_json, "center", center);
+                            read_vec3(obb_json, "scale", scale);
+                            read_vec3(obb_json, "rot", obb_rot);
+
+                            collision_box b = {};
+                            b.center_entered = true;
+                            b.matrix_entered = false;
+                            // Surové hodnoty v object space (plný scale v hx..hz, rot ve stupních)
+                            b.cx = center[0];  b.cy = center[1];  b.cz = center[2];
+                            b.hx = scale[0];   b.hy = scale[1];   b.hz = scale[2];
+                            b.rx = obb_rot[0]; b.ry = obb_rot[1]; b.rz = obb_rot[2];
+                            b.friction = obb_json.value("friction", 0.5f);
+
+                            eo.obbs.push_back(b);
                         }
                     }
                 } else {
                     std::printf("WARNING: unknown generator type '%s'\n", type.c_str());
+                    continue;
                 }
+
+                editorObjects.push_back(eo);
             }
         }
 
@@ -1415,6 +1462,267 @@ bool load_map(const std::string& json_path) {
         return false;
     }
 
-    std::printf("loaded map '%s' successfully\n", json_path.c_str());
+    std::printf("loaded map '%s' into editor arrays (%zu objects, %zu generators)\n",
+                json_path.c_str(),
+                editorObjects.size());
+    return true;
+}
+void apply_map_from_editor() {
+
+
+    // 2. Generátory geometrie
+    for (const auto& eo : editorObjects) {
+        if (eo.type == "cube") {
+            create_cube(eo.pos.x, eo.pos.y, eo.pos.z,
+                        eo.size.x, eo.size.y, eo.size.z,
+                        eo.rot.x, eo.rot.y, eo.rot.z,
+                        eo.texture, eo.friction, eo.cast_shadow);
+
+        } else if (eo.type == "tree_rect" || eo.type == "bush_rect") {
+            const int min_x = std::min(eo.start.x, eo.end.x);
+            const int max_x = std::max(eo.start.x, eo.end.x);
+            const int min_z = std::min(eo.start.y, eo.end.y);
+            const int max_z = std::max(eo.start.y, eo.end.y);
+
+            for (int i = 0; i < eo.count; ++i) {
+                const int x = randint(min_x, max_x);
+                const int z = randint(min_z, max_z);
+                if (eo.type == "tree_rect") {
+                    add_tree(x, z);
+                } else {
+                    add_bush(x, z);
+                }
+            }
+
+        } else if (eo.type == "klady") {
+            add_klady(eo.pos.x, eo.pos.z);
+
+        } else if (eo.type == "ramp") {
+            create_ramp(eo.pos.x, eo.pos.y, eo.pos.z,
+                        eo.segments,
+                        eo.size.x, eo.size.y, eo.size.z,
+                        eo.angle, eo.rot.y, eo.friction, eo.start_angle);
+
+        } else if (eo.type == "loop") {
+            create_loop(eo.pos.x, eo.pos.y, eo.pos.z,
+                        eo.segments, eo.width, eo.thickness, eo.length, eo.friction);
+
+        } else if (eo.type == "retarder") {
+            add_retarder(eo.pos.x, eo.pos.y, eo.pos.z, eo.rot.y);
+
+        } else if (eo.type == "stopsign") {
+            add_stopsign(eo.pos.x, eo.pos.y, eo.pos.z, eo.rot.y);
+
+        } else if (eo.type == "slope") {
+            const int pos_x = static_cast<int>(eo.pos.x);
+            const int pos_z = static_cast<int>(eo.pos.z);
+            const int size_x = static_cast<int>(eo.size.x);
+            const int size_z = static_cast<int>(eo.size.z);
+
+            for (int i = 0; i < size_x; ++i) {
+                for (int j = 0; j < size_z; ++j) {
+                    const float t = (size_z > 1) ? static_cast<float>(j) / (size_z - 1) : 0.0f;
+                    const float current_y = eo.slope_y.x + (eo.slope_y.y - eo.slope_y.x) * t;
+                    set_heightmap_height(pos_x + i, pos_z + j, current_y);
+                }
+            }
+
+        } else if (eo.type == "model") {
+            if (eo.model_id < 0 || eo.model_id >= static_cast<int>(objects.size())) {
+                std::printf("WARNING: editor object '%s' has invalid model_id %d\n",
+                            eo.name.c_str(), eo.model_id);
+                continue;
+            }
+
+            const float model_rx = eo.rot.x / RAD_DEG;
+            const float model_ry = eo.rot.y / RAD_DEG;
+            const float model_rz = eo.rot.z / RAD_DEG;
+            const bool model_rotated = (eo.rot.x != 0.0f || eo.rot.y != 0.0f || eo.rot.z != 0.0f);
+
+            // Pokud tvoje add_object_to_world čeká stupně místo radiánů, předej na konci eo.rot
+            add_object_to_world(eo.pos.x, eo.pos.y, eo.pos.z, eo.model_id, { model_rx, model_ry, model_rz });
+
+            float Rm[9] = { 1, 0, 0,  0, 1, 0,  0, 0, 1 };
+            if (model_rotated) {
+                build_local_to_world_rot(model_rx, model_ry, model_rz, Rm);
+            }
+
+            for (const collision_box& local_b : eo.obbs) {
+                collision_box wb = local_b;
+                wb.center_entered = true;
+
+                // Plný scale -> half-extents
+                wb.hx = fabsf(local_b.hx) * 0.5f;
+                wb.hy = fabsf(local_b.hy) * 0.5f;
+                wb.hz = fabsf(local_b.hz) * 0.5f;
+
+                // Lokální rotace boxu (stupně -> radiány)
+                const float box_rx = local_b.rx / RAD_DEG;
+                const float box_ry = local_b.ry / RAD_DEG;
+                const float box_rz = local_b.rz / RAD_DEG;
+
+                float Rw[9];
+                if (!model_rotated) {
+                    wb.cx = local_b.cx + eo.pos.x;
+                    wb.cy = local_b.cy + eo.pos.y;
+                    wb.cz = local_b.cz + eo.pos.z;
+                    wb.rx = box_rx;
+                    wb.ry = box_ry;
+                    wb.rz = box_rz;
+                    wb.matrix_entered = false;
+                    build_local_to_world_rot(box_rx, box_ry, box_rz, Rw);
+                } else {
+                    // 1. Střed boxu: P_world = P_model + Rm * C_local
+                    wb.cx = eo.pos.x + (Rm[0] * local_b.cx + Rm[1] * local_b.cy + Rm[2] * local_b.cz);
+                    wb.cy = eo.pos.y + (Rm[3] * local_b.cx + Rm[4] * local_b.cy + Rm[5] * local_b.cz);
+                    wb.cz = eo.pos.z + (Rm[6] * local_b.cx + Rm[7] * local_b.cy + Rm[8] * local_b.cz);
+
+                    // 2. Složená rotace: Rw = Rm * Rb (Local -> World)
+                    float Rb[9];
+                    build_local_to_world_rot(box_rx, box_ry, box_rz, Rb);
+                    mul_mat3(Rm, Rb, Rw);
+
+                    // im = Local -> World
+                    wb.im0 = Rw[0]; wb.im1 = Rw[1]; wb.im2 = Rw[2];
+                    wb.im3 = Rw[3]; wb.im4 = Rw[4]; wb.im5 = Rw[5];
+                    wb.im6 = Rw[6]; wb.im7 = Rw[7]; wb.im8 = Rw[8];
+
+                    // m = transpozice(im) = World -> Local
+                    wb.m0 = Rw[0]; wb.m1 = Rw[3]; wb.m2 = Rw[6];
+                    wb.m3 = Rw[1]; wb.m4 = Rw[4]; wb.m5 = Rw[7];
+                    wb.m6 = Rw[2]; wb.m7 = Rw[5]; wb.m8 = Rw[8];
+
+                    const float Mw[9] = { wb.m0, wb.m1, wb.m2, wb.m3, wb.m4, wb.m5, wb.m6, wb.m7, wb.m8 };
+                    extract_euler_from_m(Mw, wb.rx, wb.ry, wb.rz);
+                    wb.matrix_entered = true;
+                }
+
+                // Přesný world-space AABB z otočeného boxu (pro broadphase)
+                const float ahx = fabsf(Rw[0]) * wb.hx + fabsf(Rw[1]) * wb.hy + fabsf(Rw[2]) * wb.hz;
+                const float ahy = fabsf(Rw[3]) * wb.hx + fabsf(Rw[4]) * wb.hy + fabsf(Rw[5]) * wb.hz;
+                const float ahz = fabsf(Rw[6]) * wb.hx + fabsf(Rw[7]) * wb.hy + fabsf(Rw[8]) * wb.hz;
+                // Přesné lokální rozměry kolem transformovaného středu (střed pro subchunky zůstává wb.cx..cz)
+                wb.sx = wb.cx - wb.hx; wb.ex = wb.cx + wb.hx;
+                wb.sy = wb.cy - wb.hy; wb.ey = wb.cy + wb.hy;
+                wb.sz = wb.cz - wb.hz; wb.ez = wb.cz + wb.hz;
+                add_collision_box_to_world(wb);
+            }
+        } else {
+            std::printf("WARNING: unknown generator type '%s'\n", eo.type.c_str());
+        }
+    }
+}
+bool save_map(const std::string& json_path) {
+    json data = json::object();
+
+    // Načte existující JSON, aby se zachovaly sekce properties, textures, heightmap a objects
+    {
+        std::ifstream in(json_path);
+        if (in.is_open()) {
+            data = json::parse(in, nullptr, false, true);
+            if (data.is_discarded()) {
+                std::printf("ERROR: invalid JSON syntax in '%s', aborting save\n", json_path.c_str());
+                return false;
+            }
+        }
+    }
+
+    try {
+        // 1. objects_placed: [id, "name", x, y, z]
+
+        // 2. object_generators
+        json gen_arr = json::array();
+        for (const auto& eo : editorObjects) {
+            json g = json::object();
+            g["type"] = eo.type;
+            g["name"] = eo.name;
+
+            if (eo.type == "cube") {
+                g["pos"] = json::array({ eo.pos.x, eo.pos.y, eo.pos.z });
+                g["size"] = json::array({ eo.size.x, eo.size.y, eo.size.z });
+                g["rot"] = json::array({ eo.rot.x, eo.rot.y, eo.rot.z });
+                g["texture"] = eo.texture;
+                g["friction"] = eo.friction;
+                g["cast_shadow"] = eo.cast_shadow;
+
+            } else if (eo.type == "tree_rect" || eo.type == "bush_rect") {
+                g["start"] = json::array({ eo.start.x, eo.start.y });
+                g["end"] = json::array({ eo.end.x, eo.end.y });
+                g["count"] = eo.count;
+
+            } else if (eo.type == "klady") {
+                g["pos"] = json::array({ eo.pos.x, eo.pos.y, eo.pos.z });
+
+            } else if (eo.type == "ramp") {
+                g["pos"] = json::array({ eo.pos.x, eo.pos.y, eo.pos.z });
+                g["size"] = json::array({ eo.size.x, eo.size.y, eo.size.z });
+                g["segments"] = eo.segments;
+                g["angle"] = eo.angle;
+                g["rot_y"] = eo.rot.y;
+                g["friction"] = eo.friction;
+                g["start_angle"] = eo.start_angle;
+
+            } else if (eo.type == "loop") {
+                g["pos"] = json::array({ eo.pos.x, eo.pos.y, eo.pos.z });
+                g["steps"] = eo.segments;
+                g["width"] = eo.width;
+                g["thickness"] = eo.thickness;
+                g["length"] = eo.length;
+                g["friction"] = eo.friction;
+
+            } else if (eo.type == "retarder" || eo.type == "stopsign") {
+                g["pos"] = json::array({ eo.pos.x, eo.pos.y, eo.pos.z });
+                g["rot_y"] = eo.rot.y;
+
+            } else if (eo.type == "slope") {
+                g["pos"] = json::array({ static_cast<int>(eo.pos.x), static_cast<int>(eo.pos.z) });
+                g["size"] = json::array({ static_cast<int>(eo.size.x), static_cast<int>(eo.size.z) });
+                g["y"] = json::array({ eo.slope_y.x, eo.slope_y.y });
+
+            } else if (eo.type == "model") {
+                g["model_id"] = eo.model_id;
+                g["pos"] = json::array({ eo.pos.x, eo.pos.y, eo.pos.z });
+                g["rot"] = json::array({ eo.rot.x, eo.rot.y, eo.rot.z });
+
+                if (!eo.obbs.empty()) {
+                    json obbs_arr = json::array();
+                    for (const collision_box& b : eo.obbs) {
+                        json b_json = json::object();
+                        b_json["center"] = json::array({ b.cx, b.cy, b.cz });
+                        b_json["scale"] = json::array({ b.hx, b.hy, b.hz });
+                        b_json["rot"] = json::array({ b.rx, b.ry, b.rz });
+                        b_json["friction"] = b.friction;
+                        obbs_arr.push_back(std::move(b_json));
+                    }
+                    g["obbs"] = std::move(obbs_arr);
+                }
+            } else {
+                std::printf("WARNING: skipping unknown generator type '%s' during save\n",
+                            eo.type.c_str());
+                continue;
+            }
+
+            gen_arr.push_back(std::move(g));
+        }
+        data["objects"] = std::move(gen_arr);
+
+        std::ofstream out(json_path);
+        if (!out.is_open()) {
+            std::printf("ERROR: cannot open '%s' for writing\n", json_path.c_str());
+            return false;
+        }
+        out << data.dump(4) << '\n';
+        if (!out.good()) {
+            std::printf("ERROR: failed while writing '%s'\n", json_path.c_str());
+            return false;
+        }
+    } catch (const json::exception& e) {
+        std::printf("ERROR: JSON error while saving '%s': %s\n", json_path.c_str(), e.what());
+        return false;
+    }
+
+    std::printf("saved map '%s' (%zu objects)\n",
+                json_path.c_str(),
+                editorObjects.size());
     return true;
 }

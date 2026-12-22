@@ -331,6 +331,7 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 					load_objects();
 				}
 				clear_chunks(false);
+    			clear_chunks_heightmap();
 				if (selected_map<3){
 
 					init_gen_heightmap();
@@ -351,7 +352,9 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				}
 				mapgen=false;
 				if (selected_map>2){
-					load_map("assets/maps/testmap/map.json");
+					map_name="assets/maps/testmap/map.json";
+					load_map(map_name);
+					apply_map_from_editor();
 				}
 				gen_heightmap_roads();
 				if (selected_map<3){
@@ -378,7 +381,7 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				static_plan.clear();
 				chunks_with_static_buffers.clear();
 				if (check_static_objects_update(static_plan)) {
-					apply_static_objects_update(static_plan, 10);
+					// apply_static_objects_update(static_plan, 10);
 				}
 				last_x_pos=1000000.0f;
 				last_z_pos=1000000.0f;

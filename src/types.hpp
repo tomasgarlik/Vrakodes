@@ -2,7 +2,9 @@
 
 typedef struct { float w, x, y, z; } Vec4;
 typedef struct Vec3 {
-    float x, y, z;
+    float x=0.0f;
+    float y=0.0f;
+    float z=0.0f;
     
 	Vec3 operator-() const {
         return Vec3{-x, -y, -z};
@@ -320,6 +322,8 @@ typedef struct {
     float im6, im7, im8;
 
     float max_r;
+    bool center_entered=false;
+    bool matrix_entered = false;
 } collision_box;
 struct ObjVertex { float x,y,z; };
 struct ObjUV     { float u,v; };
@@ -384,7 +388,8 @@ typedef struct {
 typedef struct {
 	std::vector<int> objects={};
 	std::vector<Vec3> object_poses={};
-	std::vector<std::vector<float>> heightmap={};
+	std::vector<Vec3> object_rots={};
+    std::vector<std::vector<float>> heightmap={};
 	std::vector<std::vector<uint8_t>> heightmap_tex={};
 	std::vector<mesh> static_objects={};
 	std::vector<MeshBuffer> staticBuffers={};
@@ -552,4 +557,26 @@ struct debuginfostruct {
     float motion_amp=20.0f;
     bool enable_motion_amp=false;
     // std::vector<std:
+};
+struct editorObject {
+    std::string name = "";
+    std::string type;
+    Vec3 pos;
+    Vec3 rot;
+    Vec3 size;
+    int texture = 0;
+    float friction = 0.5f;
+    bool cast_shadow = true;   // + pro cube
+    intVec2 start;
+    intVec2 end;
+    intVec2 slope_y;           // + pro slope (start y, end y)
+    int count = 0;
+    int segments = 0;          // u loop slouží jako steps
+    float angle = 0.0f;
+    float start_angle = 0.0f;  // + pro ramp
+    float width = 0.0f;
+    float thickness = 0.0f;    // + pro loop
+    float length = 0.0f;
+    int model_id = 0;
+    std::vector<collision_box> obbs={};
 };

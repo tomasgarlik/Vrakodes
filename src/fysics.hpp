@@ -152,9 +152,6 @@ static void simulate_car_range(int begin, int end, float dt) {
                 p.x += p.vx * dt;
                 p.y += p.vy * dt;
                 p.z += p.vz * dt;
-                p.oldx = p.x;
-                p.oldy = p.y;
-                p.oldz = p.z;
             }
 
 
@@ -430,7 +427,8 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
                 } else if (dist > (jc.rest_len + jc.rest_len * je.elastic_margin) && je.elastic_margin != 1.0f) {
                     if (je.snap) {
                         deactivate_joint(carr, i);
-                        continue; i--;
+                        i--;
+                        continue;
                     } else {
                         jc.rest_len = dist - jc.rest_len * je.elastic_margin;
                     }
@@ -458,6 +456,9 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
                 calculate_terrain_collisions(p, dt);
                 calculate_OBB_collisions(p, dt, carr.x_shift, carr.z_shift);
             }
+            p.oldx = p.x;
+            p.oldy = p.y;
+            p.oldz = p.z;
         }
         for (int i = 0; i < carr.col_faces_count; i++) {
             face& f = carr.col_faces[i];
@@ -1228,56 +1229,41 @@ void step_simulation(float dt, bool only_one_step=false) {
 
 }
 void update_collision_box(collision_box& b) {
-    // 1. Výpočet středu (Center)
-    // Fabf je tvůj kamarád. Rozměry boxu musí být vždy absolutní.
-    b.hx = fabsf(b.ex - b.sx) * 0.5f;
-    b.hy = fabsf(b.ey - b.sy) * 0.5f;
-    b.hz = fabsf(b.ez - b.sz) * 0.5f;
+    // 1. Střed a poloviční rozměry (jen pokud nebyly zadané přímo)
+    if (!b.center_entered) {
+        b.cx = (b.sx + b.ex) * 0.5f;
+        b.cy = (b.sy + b.ey) * 0.5f;
+        b.cz = (b.sz + b.ez) * 0.5f;
 
-    // 2. Výpočet polovičních rozměrů (Half-extents)
-    b.hx = fabsf(b.ex - b.sx) * 0.5f;
-    b.hy = fabsf(b.ey - b.sy) * 0.5f;
-    b.hz = fabsf(b.ez - b.sz) * 0.5f;
+        b.hx = fabsf(b.ex - b.sx) * 0.5f;
+        b.hy = fabsf(b.ey - b.sy) * 0.5f;
+        b.hz = fabsf(b.ez - b.sz) * 0.5f;
+    }
 
-    // 3. Předvýpočet rotací (v radiánech)
-    // Používáme záporné úhly pro kolizní test (inverzní rotace)
+    // 2. Early exit radius
+    b.max_r = sqrtf(b.hx * b.hx + b.hy * b.hy + b.hz * b.hz) + 0.01f;
+
+    // 3. Předvýpočet cos/sin (v radiánech; záporné úhly pro inverzní test)
     b.cosX = cosf(-b.rx); b.sinX = sinf(-b.rx);
     b.cosY = cosf(-b.ry); b.sinY = sinf(-b.ry);
     b.cosZ = cosf(-b.rz); b.sinZ = sinf(-b.rz);
 
+    // 4. Rotační matice (jen pokud už nepřišla hotová z transformace modelu)
+    if (!b.matrix_entered) {
+        const float cx = b.cosX, sx = b.sinX;
+        const float cy = b.cosY, sy = b.sinY;
+        const float cz = b.cosZ, sz = b.sinZ;
 
+        // World -> Local: Ry(-ry) * Rx(-rx) * Rz(-rz)
+        b.m0 = cy * cz + sy * sx * sz;   b.m1 = -cy * sz + sy * sx * cz;  b.m2 = sy * cx;
+        b.m3 = cx * sz;                  b.m4 = cx * cz;                  b.m5 = -sx;
+        b.m6 = -sy * cz + cy * sx * sz;  b.m7 = sy * sz + cy * sx * cz;   b.m8 = cy * cx;
 
-
-
-
-    b.cx = (b.sx + b.ex) * 0.5f;
-    b.cy = (b.sy + b.ey) * 0.5f;
-    b.cz = (b.sz + b.ez) * 0.5f;
-    b.hx = fabsf(b.ex - b.sx) * 0.5f;
-    b.hy = fabsf(b.ey - b.sy) * 0.5f;
-    b.hz = fabsf(b.ez - b.sz) * 0.5f;
-
-    // Early exit radius (vzdálenost k nejvzdálenějšímu rohu)
-    b.max_r = sqrtf(b.hx*b.hx + b.hy*b.hy + b.hz*b.hz) + 0.01f;
-
-    float cx = cosf(-b.rx), sx = sinf(-b.rx);
-    float cy = cosf(-b.ry), sy = sinf(-b.ry);
-    float cz = cosf(-b.rz), sz = sinf(-b.rz);
-
-    // Předvýpočet matice (Pořadí Y -> X -> Z jako v tvém kódu)
-    // Tohle je kombinovaná matice, která tě dostane do Local Space jedním násobením
-    b.m0 = cy*cz + sy*sx*sz;   b.m1 = -cy*sz + sy*sx*cz;  b.m2 = sy*cx;
-    b.m3 = cx*sz;             b.m4 = cx*cz;              b.m5 = -sx;
-    b.m6 = -sy*cz + cy*sx*sz; b.m7 = sy*sz + cy*sx*cz;   b.m8 = cy*cx;
-
-    // Inverzní matice (pro cestu zpět do World Space)
-    // U rotačních matic je inverze jen transpozice (prohození řádků a sloupců)
-    b.im0 = b.m0; b.im1 = b.m3; b.im2 = b.m6;
-    b.im3 = b.m1; b.im4 = b.m4; b.im5 = b.m7;
-    b.im6 = b.m2; b.im7 = b.m5; b.im8 = b.m8;
-
-
-
+        // Local -> World: transpozice, tj. Rz(rz) * Rx(rx) * Ry(ry) (nejdřív Y, pak X, pak Z)
+        b.im0 = b.m0; b.im1 = b.m3; b.im2 = b.m6;
+        b.im3 = b.m1; b.im4 = b.m4; b.im5 = b.m7;
+        b.im6 = b.m2; b.im7 = b.m5; b.im8 = b.m8;
+    }
 }
 void init_collision_boxes() {
     printf("init collision boxes\n");

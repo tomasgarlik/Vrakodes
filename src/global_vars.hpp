@@ -327,3 +327,8 @@ inline float minimap_heightmap[MINIMAP_SIZE][MINIMAP_SIZE];
 inline float minimap_min=10000000.0f;
 inline float minimap_max=0.0f;
 inline PostProcessEffects post_process_fx={};
+inline bool editor_mode=false;
+inline std::vector<editorObject> editorObjects={};
+inline bool editor_tree_dirty = true;
+inline bool editor_obj_tree_dirty = true;
+inline std::string map_name="";

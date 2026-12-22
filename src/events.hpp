@@ -245,14 +245,17 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen)
 	case SDLK_z:
 		shadowmap_debug=!shadowmap_debug;
 		break;
-	case SDLK_F2:
-		rubish = system("scrot");
-		break;
+	// case SDLK_F2:
+	// 	rubish = system("scrot");
+	// 	break;
 	case SDLK_F3:
 		debug.mode++;
 		if (debug.mode>DEBUG_MODES-1){
 			debug.mode=0;
 		}
+		break;
+	case SDLK_F2:
+		editor_mode=!editor_mode;
 		break;
 	case SDLK_TAB:
 		printf("driving car %d\n", driving_car);
@@ -415,6 +418,9 @@ ImGuiIO& io = ImGui::GetIO();
 			event.type == SDL_MOUSEBUTTONUP ||
 			event.type == SDL_MOUSEWHEEL ||
 			event.type == SDL_MOUSEMOTION)) {
+			continue;
+		}
+		if (io.WantTextInput&&(event.type==SDL_KEYDOWN||event.type==SDL_KEYUP)){
 			continue;
 		}
 		switch (event.type) {

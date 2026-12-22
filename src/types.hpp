@@ -45,6 +45,7 @@ typedef struct {
 	float accX, accY, accZ;
 	bool collide;
 	float friction;
+    float dt_over_mass;
 } point;
 typedef struct {
 	float x;

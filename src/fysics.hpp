@@ -64,6 +64,7 @@ void deactivate_joint(cardata& c, int index) {
 static void simulate_car_range(int begin, int end, float dt) {
     for (int hovno = begin; hovno < end; hovno++) {
         cardata& carr = cars[hovno];
+        const float fc = carr.force_clamp;
         for (int substep=0;substep<collision_skip_rate;substep++){
             int ji=0;
             for (; ji < carr.icj_count; ji++) {
@@ -72,38 +73,41 @@ static void simulate_car_range(int begin, int end, float dt) {
                 point &a = carr.points[j.p1];
                 point &b = carr.points[j.p2];
 
+                float thresh = j.rest_len * (1.0f - je.elastic_margin);
+
                 float dx = b.x - a.x;
                 float dy = b.y - a.y;
                 float dz = b.z - a.z;
-                float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-                if (dist > (j.rest_len - j.rest_len * je.elastic_margin)) {
-                    continue;
-                }
-                if (dist < 1e-6f) continue;
-
-
-                float nx = dx / dist;
-                float ny = dy / dist;
-                float nz = dz / dist;
+                float dist_sq = dx * dx + dy * dy + dz * dz;
+                if (dist_sq > thresh * thresh || dist_sq < 1e-12f) continue;
+                
+                float dist = sqrtf(dist_sq);
+                float q=1.0f/dist;
+                float nx = dx*q;
+                float ny = dy*q;
+                float nz = dz*q;
                 float x = dist - j.rest_len;
-                float fs = j.stiffness * x * 20000.0f;
+                float fs = j.stiffness * x;
 
                 float dvx = b.vx - a.vx;
                 float dvy = b.vy - a.vy;
                 float dvz = b.vz - a.vz;
-                float fd = j.damping * 300.0f * (dvx * nx + dvy * ny + dvz * nz);
-                float force = clamp(fs + fd, -carr.force_clamp, carr.force_clamp);
+                float fd = j.damping * (dvx * nx + dvy * ny + dvz * nz);
+                float force = clamp(fs + fd, -fc, fc);
                 // if (fs + fd > force) j.clamped = true; //.clamped no longer exists
                 float fx = force * nx;
                 float fy = force * ny;
                 float fz = force * nz;
 
-                a.vx += fx / a.mass * dt;
-                a.vy += fy / a.mass * dt;
-                a.vz += fz / a.mass * dt;
-                b.vx -= fx / b.mass * dt;
-                b.vy -= fy / b.mass * dt;
-                b.vz -= fz / b.mass * dt;
+                float imp_a = force * a.dt_over_mass; // dt / a.mass
+                float imp_b = force * b.dt_over_mass; // dt / b.mass
+
+                a.vx += nx * imp_a;
+                a.vy += ny * imp_a;
+                a.vz += nz * imp_a;
+                b.vx -= nx * imp_b;
+                b.vy -= ny * imp_b;
+                b.vz -= nz * imp_b;
 
             }
             for (; ji < carr.active_joints_count; ji++) {
@@ -118,29 +122,29 @@ static void simulate_car_range(int begin, int end, float dt) {
 
                 if (dist < 1e-6f) continue;
 
-
-                float nx = dx / dist;
-                float ny = dy / dist;
-                float nz = dz / dist;
+                float q=1.0f/dist;
+                float nx = dx*q;
+                float ny = dy*q;
+                float nz = dz*q;
                 float x = dist - j.rest_len;
-                float fs = j.stiffness * x * 20000.0f;
+                float fs = j.stiffness * x;
 
                 float dvx = b.vx - a.vx;
                 float dvy = b.vy - a.vy;
                 float dvz = b.vz - a.vz;
-                float fd = j.damping * 300.0f * (dvx * nx + dvy * ny + dvz * nz);
-                float force = clamp(fs + fd, -carr.force_clamp, carr.force_clamp);
+                float fd = j.damping * (dvx * nx + dvy * ny + dvz * nz);
+                float force = clamp(fs + fd, -fc, fc);
                 // if (fs + fd > force) j.clamped = true; //.clamped no longer exists
-                float fx = force * nx;
-                float fy = force * ny;
-                float fz = force * nz;
+                
+                float imp_a = force * a.dt_over_mass; // dt / a.mass
+                float imp_b = force * b.dt_over_mass; // dt / b.mass
 
-                a.vx += fx / a.mass * dt;
-                a.vy += fy / a.mass * dt;
-                a.vz += fz / a.mass * dt;
-                b.vx -= fx / b.mass * dt;
-                b.vy -= fy / b.mass * dt;
-                b.vz -= fz / b.mass * dt;
+                a.vx += nx * imp_a;
+                a.vy += ny * imp_a;
+                a.vz += nz * imp_a;
+                b.vx -= nx * imp_b;
+                b.vy -= ny * imp_b;
+                b.vz -= nz * imp_b;
 
             }
             simulate_wheels(carr, dt);
@@ -158,6 +162,14 @@ static void simulate_car_range(int begin, int end, float dt) {
             
             apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.engine_force, dt);
             apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], carr.engine_force, dt);
+        }
+    }
+}
+void calculate_dt_over_mass(){
+    float dt=1.0f/(float)(SIMULATION_FREQ);
+    for (auto& c:cars){
+        for (auto& p:c.points){
+            p.dt_over_mass=dt/p.mass;
         }
     }
 }

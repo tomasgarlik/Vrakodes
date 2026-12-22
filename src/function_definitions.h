@@ -99,3 +99,6 @@ void VKDR2_MakeStaticBuffers(chunk* c, const std::vector<mesh>& objects);
 void VKDR2_CreateCarBuffers();
 
 void bake_minimap();
+
+//fysics
+void calculate_dt_over_mass();

@@ -160,8 +160,8 @@ void load_car(cardata& car) {
 
             jc.p1             = (uint16_t)item.value("p1", 0);
             jc.p2             = (uint16_t)item.value("p2", 0);
-            jc.stiffness      = item.value("stiffness", 0.0f);
-            jc.damping        = item.value("damping", 0.0f);
+            jc.stiffness      = item.value("stiffness", 0.0f)*20000.0f; //20000 because i sayd so
+            jc.damping        = item.value("damping", 0.0f)*300.0f;
 
             je.group          = (uint8_t)item.value("group", 0);
             je.attribute      = (uint8_t)item.value("attribute", 0);
@@ -262,6 +262,7 @@ void load_car(cardata& car) {
     car.niceni    = 0.0;
     niceni        = car.niceni;
 
+    calculate_dt_over_mass();
     for (int i = 0; i < car.tetrahedra_count; i++) {
         car.tetrahedra[i].group = car.points[car.tetrahedra[i].idx[0]].group;
     }

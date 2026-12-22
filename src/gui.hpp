@@ -882,6 +882,7 @@ void display_settings(){
         exposure_multiplyer = t_exposure_multiplyer;
         
         setup_renderer(WIDTH, HEIGHT);
+        calculate_dt_over_mass();
     }
 
     if (display_button(20, HUD_HEIGHT-50, 80, 30, "Ulozit")){

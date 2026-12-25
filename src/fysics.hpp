@@ -317,6 +317,7 @@ void simulate_wheels(cardata& car, float dt) {
         w.currentLoad = 0.0f;
         w.onRim       = (w.pressure <= 0.5f);
         float totalTireTorque = 0.0f;
+        float totalResistTorque = 0.0f;
         Vec3 totalForce = {0.0f, 0.0f, 0.0f};
 
         if (w.activeContacts <= 0) {
@@ -389,11 +390,9 @@ void simulate_wheels(cardata& car, float dt) {
                 }
 
                 // Valivý odpor gumy
-                float omegaSign = (w.angularVelocity > 0.0f) ? 1.0f : (w.angularVelocity < 0.0f ? -1.0f : 0.0f);
-                float rollResistTorque = -w.rollingResistance * normalForce * dist * omegaSign;
-
-                totalTireTorque += (-longForce * dist) + rollResistTorque;
-
+                // Valivý odpor gumy (jen velikost, směr vyřeší krok 5)
+                totalResistTorque += w.rollingResistance * normalForce * dist;
+                totalTireTorque += -longForce * dist;
                 // Sečtení všech sil působících na náboj kola
                 Vec3 pushDir = v_mul(hit.rayDir, -1.0f); // míří od bodu dotyku do středu kola!
                 Vec3 fNormal = v_mul(pushDir, normalForce);
@@ -404,14 +403,23 @@ void simulate_wheels(cardata& car, float dt) {
         }
 
         // 5. INTEGRACE ROTACE KOLA (omega + rotationAngle pro 3D model)
-        float brakeDir  = (w.angularVelocity > 0.0f) ? -1.0f : (w.angularVelocity < 0.0f ? 1.0f : 0.0f);
-        float netTorque = totalTireTorque + brakeDir * w.brakeTorque;
+        // 5. INTEGRACE ROTACE KOLA (omega + rotationAngle pro 3D model)
+        float invInertia = 1.0f / std::max(w.inertia, 1e-4f);
+        float totalBrakeTorque = w.brakeTorque + totalResistTorque;
 
-        float prevOmega = w.angularVelocity;
-        w.angularVelocity += (netTorque / w.inertia) * dt;
+        // 1) Co by s kolem udělal samotný kontakt s asfaltem
+        float omegaAfterTire = w.angularVelocity + (totalTireTorque * invInertia) * dt;
 
-        if (w.brakeTorque > 0.0f && prevOmega * w.angularVelocity < 0.0f) {
-            w.angularVelocity = 0.0f;
+        // 2) Kolik otáček maximálně dokáže „sežrat“ brzda (+ valivý odpor)
+        float maxBrakeDelta = (totalBrakeTorque * invInertia) * dt;
+
+        if (fabsf(omegaAfterTire) <= maxBrakeDelta) {
+            w.angularVelocity = 0.0f; // Brzda kolo drží natvrdo (statické tření)
+        } else {
+            // Brzda nestíhá -> jen kolo brzdí proti aktuálnímu směru otáčení
+            w.angularVelocity = (omegaAfterTire > 0.0f)
+                ? (omegaAfterTire - maxBrakeDelta)
+                : (omegaAfterTire + maxBrakeDelta);
         }
 
         w.rotationAngle += w.angularVelocity * dt;
@@ -443,6 +451,13 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
     for (int hovno = begin; hovno < end; ++hovno) {
         cardata& carr = cars[hovno];
         calculate_volume_poses(carr);
+        for (auto& w:carr.wheels){
+            if (carr.rucka){
+                w.brakeTorque=20000.0f;
+            } else {
+                w.brakeTorque=0.0f;
+            }
+        }
         update_wheel_raycasts(carr,carr.x_shift, carr.z_shift);
         carr.breaking_score = 0.0f;
         for (int i = 0; i < carr.active_joints_count; i++) {

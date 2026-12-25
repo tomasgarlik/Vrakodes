@@ -296,6 +296,7 @@ typedef struct {
     Vec3 debug_last_poses[MAX_PARTS]={};
     volant volant={};
     int vbo_faces_capacity = 0;
+    bool rucka=false;
 } cardata;
 typedef struct {
 	float sx;

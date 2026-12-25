@@ -1098,7 +1098,6 @@ bool render_hud(){
         return ret;
     }
     force_hud_render=false;
-    clic=false;
     log("render hud done");
     return false;
 }

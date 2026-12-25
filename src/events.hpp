@@ -386,6 +386,9 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen)
 	case SDLK_m:
 		show_minimap=!show_minimap;
 		break;
+	case SDLK_e:
+		cars[driving_car].rucka=!cars[driving_car].rucka;
+		break;
 	case SDLK_ESCAPE:
 
 		// quit(0);

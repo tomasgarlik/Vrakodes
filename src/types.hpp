@@ -295,6 +295,7 @@ typedef struct {
 	bool flat_shading=true;
     Vec3 debug_last_poses[MAX_PARTS]={};
     volant volant={};
+    int vbo_faces_capacity = 0;
 } cardata;
 typedef struct {
 	float sx;
@@ -394,7 +395,7 @@ typedef struct {
 	std::vector<std::vector<uint8_t>> heightmap_tex={};
 	std::vector<mesh> static_objects={};
 	std::vector<MeshBuffer> staticBuffers={};
-	obb_subchunk obb_subchunks[CHUNK_SIZE/OBB_SUBCHUNK_FRACTION][CHUNK_SIZE/OBB_SUBCHUNK_FRACTION]={};
+	obb_subchunk obb_subchunks[SUBCHUNKS_SIZE][SUBCHUNKS_SIZE]={};
 	int lod=0;
 	int magic = 0xDEADBEEF;
 	bool loaded=false;

@@ -773,33 +773,50 @@ void VKDR2_MakeStaticBuffers(chunk* c, const std::vector<mesh>& objects){
         c->staticBuffers.push_back(b);
     }
 }
+void VKDR2_CreateCarBuffers() {
+    for (auto &car : cars) {
+        if (car.vao != 0) { glDeleteVertexArrays(1, &car.vao); car.vao = 0; }
+        if (car.vbo != 0) { glDeleteBuffers(1, &car.vbo); car.vbo = 0; }
+        car.vbo_faces_capacity = 0;
 
-void VKDR2_CreateCarBuffers(){
-    for(auto &car:cars){
+        if (car.faces_count <= 0 || car.vertices_count <= 0) continue;
+
         std::vector<float> vd;
-        for(int i=0;i<car.faces_count;i++) for(int j=0;j<3;j++){
-            int vertex_index=car.faces[i].vertices[j];
-            car_vertex &v=car.vertices[vertex_index];
-            vd.push_back(v.x); vd.push_back(v.y); vd.push_back(v.z);
-            if (car.flat_shading){
-                vd.push_back(car.faces[i].nx); vd.push_back(car.faces[i].ny); vd.push_back(car.faces[i].nz);
-            } else {
-                vd.push_back(v.nx); vd.push_back(v.ny); vd.push_back(v.nz);
+        vd.reserve((size_t)car.faces_count * 3 * 9);
+        for (int i = 0; i < car.faces_count; i++) {
+            for (int j = 0; j < 3; j++) {
+                int vertex_index = car.faces[i].vertices[j];
+                if (vertex_index < 0 || vertex_index >= car.vertices_count) vertex_index = 0;
+                car_vertex &v = car.vertices[vertex_index];
+                vd.push_back(v.x); vd.push_back(v.y); vd.push_back(v.z);
+                if (car.flat_shading) {
+                    vd.push_back(car.faces[i].nx); vd.push_back(car.faces[i].ny); vd.push_back(car.faces[i].nz);
+                } else {
+                    vd.push_back(v.nx); vd.push_back(v.ny); vd.push_back(v.nz);
+                }
+                vd.push_back(v.u); vd.push_back(v.v);
+                vd.push_back(vertex_index < (int)car.vertex_strain.size() ? car.vertex_strain[vertex_index] : 0.0f);
             }
-            vd.push_back(v.u); vd.push_back(v.v);
-            vd.push_back(vertex_index<(int)car.vertex_strain.size() ? car.vertex_strain[vertex_index] : 0.0f);
         }
-        glGenVertexArrays(1,&car.vao); glGenBuffers(1,&car.vbo);
-        glBindVertexArray(car.vao); glBindBuffer(GL_ARRAY_BUFFER,car.vbo);
-        glBufferData(GL_ARRAY_BUFFER,vd.size()*sizeof(float),vd.data(),GL_STATIC_DRAW);
-        glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,9*sizeof(float),0); glEnableVertexAttribArray(0);
-        glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(3*sizeof(float))); glEnableVertexAttribArray(1);
-        glVertexAttribPointer(2,2,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(6*sizeof(float))); glEnableVertexAttribArray(2);
-        glVertexAttribPointer(3,1,GL_FLOAT,GL_FALSE,9*sizeof(float),(void*)(8*sizeof(float))); glEnableVertexAttribArray(3);
+
+        glGenVertexArrays(1, &car.vao);
+        glGenBuffers(1, &car.vbo);
+        glBindVertexArray(car.vao);
+        glBindBuffer(GL_ARRAY_BUFFER, car.vbo);
+        glBufferData(GL_ARRAY_BUFFER, vd.size() * sizeof(float), vd.data(), GL_STATIC_DRAW);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), 0);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(3 * sizeof(float)));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(6 * sizeof(float)));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, 9 * sizeof(float), (void*)(8 * sizeof(float)));
+        glEnableVertexAttribArray(3);
         glBindVertexArray(0);
+
+        car.vbo_faces_capacity = car.faces_count;
     }
 }
-
 void __VKDR2_UpdateCarBuffers(){
     for(auto &car:cars){
         if(car.vao==0){/*printf("Warning: car has no buffer!\n");*/continue;}
@@ -1219,24 +1236,13 @@ void VKDR2_render(){
     rl("1");
     Mat4 view=m_mul(m_rotateX(-y_rot),m_mul(m_rotateZ(z_rot),m_mul(m_rotateY(x_rot+90.0f),m_translate(-x_pos,-y_pos,-z_pos))));
     Mat4 proj=m_perspective(FOV,(float)WIDTH/HEIGHT,NEAR,FAR_DISTANCE);
-#ifdef BLENDER_BUILD
-    if (blender_external_camera) {
-        view = blender_view_matrix;
-        proj = blender_proj_matrix;
-    }
-#endif
     rl("2");
 
     // cachedLightSpaceMatrix=m_mul(
     //     m_ortho(-shadow_range,shadow_range,-shadow_range,shadow_range,1.0f,1010.0f),
     //     m_lookAt({lpos.x+sxpos, lpos.y, lpos.z+szpos},{sxpos,0.0f,szpos},{0,1,0}));
-#ifdef BLENDER_BUILD
-    float terrain_h = 0.0f;
-    float actual_terrain_h = 0.0f;
-#else
     float terrain_h = get_heightmap_height(sxpos, szpos);
     float actual_terrain_h = get_heightmap_height(x_pos, z_pos);
-#endif
     rl("3");
 
 
@@ -1282,6 +1288,8 @@ void VKDR2_render(){
     // =========================================================
     // PASS 2: Main render — into HDR buffer
     // =========================================================
+    check_for_chunks_visible(proj.m, view.m);
+
     rl("main render");
     glBindFramebuffer(GL_FRAMEBUFFER, fboHDR);
     glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);

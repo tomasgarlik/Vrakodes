@@ -1865,7 +1865,7 @@
             "type": "stopsign"
         },
         {
-            "name": "slope/megaslope",
+            "name": "og/slope/megaslope",
             "pos": [
                 2158,
                 2068
@@ -11371,6 +11371,47 @@
                 2068.0
             ],
             "type": "klady"
+        },
+        {
+            "cast_shadow": true,
+            "friction": 0.5,
+            "name": "og/slope/7cube",
+            "pos": [
+                2177.5,
+                200.25,
+                2281.0
+            ],
+            "rot": [
+                0.0,
+                0.0,
+                0.0
+            ],
+            "size": [
+                0.5,
+                0.800000011920929,
+                0.5
+            ],
+            "texture": 1,
+            "type": "cube"
+        },
+        {
+            "angle": 70.0,
+            "friction": 0.03099999949336052,
+            "name": "cascade/rozjezdramp",
+            "pos": [
+                2200.0,
+                410.0,
+                3012.0
+            ],
+            "rot_y": 0.0,
+            "segments": 40,
+            "size": [
+                3.0,
+                1.0,
+                2.0
+            ],
+            "start_angle": 15.0,
+            "type": "ramp"
         }
     ],
     "properties": {

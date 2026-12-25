@@ -1631,6 +1631,8 @@ void render_imgui(){
                             for (int j = 0; j < new_car.points_count; j++) {
                                 new_car.points[j].y += static_cast<float>(i) * spacing;
                             }
+                            new_car.vao = 0;
+                            new_car.vbo = 0;
                         }
                     }
                     // calculate_car_deformation();
@@ -1638,6 +1640,67 @@ void render_imgui(){
                 }
                 ImGui::EndMenu();
             }
+            if (ImGui::BeginMenu("Move vehicle...")) {
+                if (ImGui::Button("Move vehicle to camera pos")){
+                    cardata& car=cars[driving_car];
+                    Vec3 delta={
+                        x_pos-car.pos_x,
+                        y_pos-car.pos_y,
+                        z_pos-car.pos_z
+                    };
+                    for (int i=0;i<car.points_count;i++){
+                        point& p=car.points[i];
+                        p.x+=delta.x;
+                        p.y+=delta.y;
+                        p.z+=delta.z;
+                    }
+                }
+                if (ImGui::BeginMenu("Move vehicle Δ...")){
+                    static float dx=0.0f;
+                    static float dy=0.0f;
+                    static float dz=0.0f;
+                    ImGui::DragFloat("X",&dx);
+                    ImGui::DragFloat("Y",&dy);
+                    ImGui::DragFloat("Z",&dz);
+                    if (ImGui::Button("Apply")){
+                        cardata& car=cars[driving_car];
+                        for (int i=0;i<car.points_count;i++){
+                            point& p=car.points[i];
+                            p.x+=dx;
+                            p.y+=dy;
+                            p.z+=dz;
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
+                if (ImGui::BeginMenu("Move vehicle to pos...")){
+                    cardata& car=cars[driving_car];
+                    static float x=car.pos_x;
+                    static float y=car.pos_y;
+                    static float z=car.pos_z;
+                    ImGui::DragFloat("X",&x);
+                    ImGui::DragFloat("Y",&y);
+                    ImGui::DragFloat("Z",&z);
+                    if (ImGui::Button("Apply")){
+                        Vec3 delta={
+                            x-car.pos_x,
+                            y-car.pos_y,
+                            z-car.pos_z
+                        };
+                        for (int i=0;i<car.points_count;i++){
+                            point& p=car.points[i];
+                            p.x+=delta.x;
+                            p.y+=delta.y;
+                            p.z+=delta.z;
+                        }
+                    }
+                    ImGui::EndMenu();
+                }
+                ImGui::EndMenu();
+            }
+            // if (ImGui::BeginMenu("Accelerate vehicle...")){
+            //     ImGui::EndMenu();
+            // }
             if (ImGui::BeginMenu("Change engine power")) {
                 ImGui::SliderFloat("Multiplyer", &slider_val, 0.2f, 5.0f);
                 if (ImGui::Button("Apply")) {

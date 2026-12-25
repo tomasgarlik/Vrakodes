@@ -544,7 +544,7 @@ void bake_minimap(){
 }
 void put_min_max_to_chunks() {
     printf("putting min max to chunks...\n");
-    const float MARGIN = 12.0f;
+    const float MARGIN = 50.0f;
 
     for (int cz = 0; cz < CHUNKS_SIZE; cz++) {
         for (int cx = 0; cx < CHUNKS_SIZE; cx++) {
@@ -561,7 +561,7 @@ void put_min_max_to_chunks() {
 
             for (int mz = mz_start; mz <= mz_end; mz++) {
                 for (int mx = mx_start; mx <= mx_end; mx++) {
-                    float h = (float)minimap_heightmap[mz][mx];
+                    float h = (float)minimap_heightmap[mx][mz];
                     if (h < min_h) min_h = h;
                     if (h > max_h) max_h = h;
                 }
@@ -569,6 +569,18 @@ void put_min_max_to_chunks() {
 
             c->min = min_h - MARGIN;
             c->max = max_h + MARGIN;
+
+            // Rozšíření výškových mezí (osa Y) o obalovou kouli každého OBB
+            for (int sz = 0; sz < SUBCHUNKS_SIZE; sz++) {
+                for (int sx = 0; sx < SUBCHUNKS_SIZE; sx++) {
+                    for (const auto& b : c->obb_subchunks[sz][sx].collision_boxes) {
+                        float box_min_y = b.cy - b.max_r;
+                        float box_max_y = b.cy + b.max_r;
+                        if (box_min_y < c->min) c->min = box_min_y;
+                        if (box_max_y > c->max) c->max = box_max_y;
+                    }
+                }
+            }
         }
     }
 }

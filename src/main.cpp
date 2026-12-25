@@ -391,7 +391,7 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				if (permission_to_add_car){
 					printf("adding car");
 					permission_to_add_car=false;
-					driving_car++;
+					driving_car=cars.size();
 					// cars.push_back({});
 					cars.emplace_back();
 				}
@@ -512,50 +512,62 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 
 		}
 		log("done");
-		if (!check_in_progress){
-			if (abs(last_x_pos-x_pos)>render_distance*rerender_interval || abs(last_z_pos-z_pos)>render_distance*rerender_interval){
-				if (static_plan.remaining()!=0){
-					float ratio=(float)(static_plan.remaining())/(float)(total_chunks_applyed);
-					int new_max=(int)((float)(max_chunks_to_apply)*(1.0f+ratio));
-					if (new_max<=max_chunks_to_apply){
-						max_chunks_to_apply++;
+		if (!check_in_progress) {
+			static Uint64 last_check_time = 0; // stejný typ jako SDL_GetTicks64()
+			constexpr int MIN_CHUNKS_PER_FRAME = 1;
+			constexpr int MAX_CHUNKS_PER_FRAME = 16; // nastav podle toho, co zvládne 1 snímek bez záseku
+
+			 bool moved = fabsf(last_x_pos - x_pos) > render_distance * rerender_interval ||
+						fabsf(last_z_pos - z_pos) > render_distance * rerender_interval;
+			 bool timed_out = (timestart - last_check_time) > 1500;
+
+			if (moved || timed_out) {
+				last_check_time = timestart;
+				max_chunks_to_apply = clamp(max_chunks_to_apply, MIN_CHUNKS_PER_FRAME, MAX_CHUNKS_PER_FRAME);
+
+				if (static_plan.remaining() != 0) {
+					if (total_chunks_applyed > 0) {
+						float ratio = std::min(10.0f, (float)static_plan.remaining() / (float)total_chunks_applyed);
+						int new_max = (int)((float)max_chunks_to_apply * (1.0f + ratio));
+						if (new_max <= max_chunks_to_apply) {
+							new_max = max_chunks_to_apply + 1;
+						} else {
+							new_max = clamp(new_max, MIN_CHUNKS_PER_FRAME, max_chunks_to_apply * 2);
+						}
+						max_chunks_to_apply = clamp(new_max, MIN_CHUNKS_PER_FRAME, MAX_CHUNKS_PER_FRAME);
 					} else {
-						max_chunks_to_apply=clamp(new_max, 1,max_chunks_to_apply*2);
+						max_chunks_to_apply = clamp(max_chunks_to_apply + 1, MIN_CHUNKS_PER_FRAME, MAX_CHUNKS_PER_FRAME);
 					}
-				} else {
-					float ratio=(float)(frames_lost)/(float)(frames_used);
-					int new_max=(int)((float)(max_chunks_to_apply)/(1.0f+ratio));
-					if (new_max<=max_chunks_to_apply){
-						max_chunks_to_apply=new_max;
-					}
+				} else if (frames_used > 0) {
+					// Snižuj jen pokud se něco reálně načetlo, ne když hráč jen stál na místě
+					float ratio = (float)frames_lost / (float)frames_used;
+					int new_max = (int)((float)max_chunks_to_apply / (1.0f + ratio));
+					max_chunks_to_apply = clamp(new_max, MIN_CHUNKS_PER_FRAME, MAX_CHUNKS_PER_FRAME);
 				}
-				total_chunks_applyed=0;
-				frames_lost=0;
-				frames_used=0;
-				
 
+				total_chunks_applyed = 0;
+				frames_lost = 0;
+				frames_used = 0;
 
-				// printf("checking\n");
 				check_future = std::async(std::launch::async, []() {
 					StaticObjectsPlan temp_plan;
-					check_static_objects_update(temp_plan); // volá tvoji původní funkci beze změny
+					check_static_objects_update(temp_plan);
 					return temp_plan;
 				});
 				check_in_progress = true;
 
 				last_x_pos = x_pos;
 				last_z_pos = z_pos;
-
-
-
-
-
-			}
-			total_chunks_applyed+=apply_static_objects_update(static_plan, max_chunks_to_apply);
-			if (static_plan.remaining()!=0){
-				frames_used++;
 			} else {
-				frames_lost++;
+				// Spouští se jen tehdy, když právě neběží vlákno na pozadí (žádný race s check_future)
+				int applied = apply_static_objects_update(static_plan, max_chunks_to_apply);
+				total_chunks_applyed += applied;
+
+				if (applied > 0 || static_plan.remaining() != 0) {
+					frames_used++;
+				} else {
+					frames_lost++;
+				}
 			}
 		} else {
 			if (check_future.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {

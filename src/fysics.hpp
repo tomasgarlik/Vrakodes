@@ -61,11 +61,19 @@ void deactivate_joint(cardata& c, int index) {
     c.joints_extra[c.active_joints_count - 1] = tempe;
     c.active_joints_count--;
 }
+using Clock = std::chrono::steady_clock;
+// #define time_measure
 static void simulate_car_range(int begin, int end, float dt) {
+    #ifdef time_measure
+    Clock::duration sum_joints{}, sum_wheels{}, sum_integ{};
+    #endif
     for (int hovno = begin; hovno < end; hovno++) {
         cardata& carr = cars[hovno];
         const float fc = carr.force_clamp;
         for (int substep=0;substep<collision_skip_rate;substep++){
+            #ifdef time_measure
+            auto t0 = Clock::now();
+            #endif
             int ji=0;
             for (; ji < carr.icj_count; ji++) {
                 joint_core &j = carr.joints_core[ji];
@@ -80,7 +88,7 @@ static void simulate_car_range(int begin, int end, float dt) {
                 float dz = b.z - a.z;
                 float dist_sq = dx * dx + dy * dy + dz * dz;
                 if (dist_sq > thresh * thresh || dist_sq < 1e-12f) continue;
-                
+
                 float dist = sqrtf(dist_sq);
                 float q=1.0f/dist;
                 float nx = dx*q;
@@ -147,8 +155,13 @@ static void simulate_car_range(int begin, int end, float dt) {
                 b.vz -= nz * imp_b;
 
             }
+            #ifdef time_measure
+            auto t1 = Clock::now();
+            #endif
             simulate_wheels(carr, dt);
-
+            #ifdef time_measure
+            auto t2 = Clock::now();
+            #endif
 
             for (int i = 0; i < carr.points_count; i++) {
                 point &p = carr.points[i];
@@ -158,12 +171,30 @@ static void simulate_car_range(int begin, int end, float dt) {
                 p.z += p.vz * dt;
             }
 
-
+            #ifdef time_measure
+            auto t3 = Clock::now();
+            #endif
             
             apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.engine_force, dt);
             apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], carr.engine_force, dt);
+            #ifdef time_measure
+            sum_joints += (t1 - t0);
+            sum_wheels += (t2 - t1);
+            sum_integ  += (t3 - t2);
+            #endif
         }
     }
+
+    #ifdef time_measure
+
+    // až po skončení benchmarku (průměr na 1 průchod smyčky):
+    float num_calls=collision_skip_rate;
+    double avg_joints_us = std::chrono::duration<double, std::micro>(sum_joints).count() / num_calls;
+    double avg_wheels_us = std::chrono::duration<double, std::micro>(sum_wheels).count() / num_calls;
+    double avg_integ_us  = std::chrono::duration<double, std::micro>(sum_integ).count() / num_calls;
+
+    printf("simulate car range: joints: %.3f, integ: %.3f, wheels: %.3f us\n", avg_joints_us,avg_integ_us,avg_wheels_us);
+    #endif
 }
 void calculate_dt_over_mass(){
     float dt=1.0f/(float)(SIMULATION_FREQ);
@@ -406,6 +437,9 @@ void simulate_wheels(cardata& car, float dt) {
     }
 }
 static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int begin, int end, float dt){
+    #ifdef time_measure
+    auto t0 = Clock::now();
+    #endif
     for (int hovno = begin; hovno < end; ++hovno) {
         cardata& carr = cars[hovno];
         calculate_volume_poses(carr);
@@ -501,9 +535,14 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
 
         calculate_bounding_aabb(carr);
     }
+    #ifdef time_measure
+    auto t1 = Clock::now();
+    double us = std::chrono::duration<double, std::micro>(t1 - t0).count();
+    printf("simulate car range stuff which...: %.3f us\n", us);
+    #endif
 }
 static void ensure_physics_workers(int worker_count) {
-    if (worker_count <= 1) {
+    if (worker_count <= 0) {
         if (!physics_thread_pool.empty()) {
             for (auto& worker : physics_workers) {
                 if (worker) worker->stop.store(true);
@@ -544,6 +583,8 @@ static void ensure_physics_workers(int worker_count) {
                     continue;
                 }
 
+                physics_workers[i]->ready.store(false); // přesunuto sem
+
                 simulate_car_range(
                     physics_workers[i]->begin.load(),
                     physics_workers[i]->end.load(),
@@ -551,19 +592,20 @@ static void ensure_physics_workers(int worker_count) {
                 );
 
                 physics_workers[i]->finished.store(true);
-                physics_workers[i]->ready.store(false);
             }
         });
     }
 }
 static void assign_physics_ranges(int worker_count) {
     int car_count = (int)cars.size();
-    if (worker_count <= 1 || car_count <= 1) {
+    int helper_count = worker_count - 1;
+    if (helper_count <= 0 || car_count <= 1) {
+        simulate_car_range(0, car_count, step_dt);
         return;
     }
 
     int begin = 0;
-    for (int w = 0; w < worker_count; ++w) {
+    for (int w = 0; w < helper_count; ++w) {
         int remaining = car_count - begin;
         int end = begin + std::max(1, remaining / (worker_count - w));
         if (end > car_count) end = car_count;
@@ -576,14 +618,19 @@ static void assign_physics_ranges(int worker_count) {
         begin = end;
     }
 
+    // Zbytek aut spočítá přímo hlavní vlákno paralelně s pomocnými vlákny
+    int main_begin = begin;
+    if (main_begin < car_count) {
+        simulate_car_range(main_begin, car_count, step_dt);
+    }
+
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(8);
-    for (int w = 0; w < worker_count; ++w) {
+    for (int w = 0; w < helper_count; ++w) {
         while (!physics_workers[w]->finished.load()) {
-            SDL_PumpEvents();
             std::this_thread::yield();
 
             if (std::chrono::steady_clock::now() > deadline) {
-                for (int reset_w = 0; reset_w < worker_count; ++reset_w) {
+                for (int reset_w = 0; reset_w < helper_count; ++reset_w) {
                     if (physics_workers[reset_w]) {
                         physics_workers[reset_w]->stop.store(true);
                         physics_workers[reset_w]->ready.store(false);
@@ -595,11 +642,10 @@ static void assign_physics_ranges(int worker_count) {
                 }
                 physics_workers.clear();
                 physics_thread_pool.clear();
-                simulate_car_range(0, car_count, step_dt);
+                simulate_car_range(0, main_begin, step_dt);
                 return;
             }
         }
-        physics_workers[w]->ready.store(false);
     }
 }
 float get_joint_damage_score(float L_default, float L_rest) {
@@ -1173,7 +1219,7 @@ void step_simulation(float dt, bool only_one_step=false) {
             if (worker_count <= 1) {
                 simulate_car_range(0, (int)cars.size(), step_dt);
             } else {
-                ensure_physics_workers(worker_count);
+                ensure_physics_workers(worker_count - 1);
                 assign_physics_ranges(worker_count);
             }
         } else {

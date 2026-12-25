@@ -823,16 +823,17 @@ static void update_frustum_from_matrices(const float proj[16], const float view[
 bool is_chunk_visible(int cx, int cz) {
     if (cx < 0 || cx >= CHUNKS_SIZE || cz < 0 || cz >= CHUNKS_SIZE) return false;
 
-    const chunk* c = chunks[cx][cz];
+    const chunk* c = chunks[cz][cx]; // oprava: pole je [cz][cx]
     if (!c) return false;
 
     const float chunk_w = (float)CHUNK_SIZE;
-    float min_x = cx * chunk_w;
-    float max_x = (cx + 1) * chunk_w;
+    // ter_x / ter_z odpovídají skutečným světovým souřadnicím i při wrapu mapy
+    float min_x = c->ter_x * chunk_w;
+    float max_x = (c->ter_x + 1) * chunk_w;
     float min_y = c->min;
     float max_y = c->max;
-    float min_z = cz * chunk_w;
-    float max_z = (cz + 1) * chunk_w;
+    float min_z = c->ter_z * chunk_w;
+    float max_z = (c->ter_z + 1) * chunk_w;
 
     for (int i = 0; i < 6; i++) {
         const FrustumPlane& p = frustum_planes[i];
@@ -852,18 +853,20 @@ void check_for_chunks_visible(const float proj[16], const float view[16]) {
 
     int visible_count = 0;
     for (auto& p : chunks_with_static_buffers) {
-        chunk* c = chunks[p.first][p.second];
+        int cz = p.first;
+        int cx = p.second;
+        chunk* c = chunks[cz][cx];
         if (c) {
-            c->shall_render = is_chunk_visible(p.first, p.second);
+            c->shall_render = is_chunk_visible(cx, cz); // oprava: (cx, cz)
             if (c->shall_render) visible_count++;
         }
     }
 
-    static Uint32 last_log = 0;
-    if (SDL_GetTicks() - last_log > 1000) {
-        last_log = SDL_GetTicks();
-        printf("Frustum visible: %d / %zu\n", visible_count, chunks_with_static_buffers.size());
-    }
+    // static Uint32 last_log = 0;
+    // if (SDL_GetTicks() - last_log > 1000) {
+    //     last_log = SDL_GetTicks();
+    //     printf("Frustum visible: %d / %zu\n", visible_count, chunks_with_static_buffers.size());
+    // }
 }
 #include <algorithm> // pro std::sort
 #include <cmath>     // pro floorf, ceilf, sqrtf, remainderf

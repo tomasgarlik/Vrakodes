@@ -13,7 +13,7 @@ damping = {
     .text="80",
     .active=false,
     .size=40,
-    .maxnum=10000
+    .maxnum=100000
 };
 elastic_margin = {
     .xpos=450,

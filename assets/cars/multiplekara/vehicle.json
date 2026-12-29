@@ -201,14 +201,14 @@
     {"p1":17,"p2":19,"group":0,"stiffness":800.000000,"damping":8.000000,"elastic_margin":0.010000,"attribute":0,"snap":0,"comment":""},
     {"p1":20,"p2":21,"group":5,"stiffness":150.000000,"damping":0.999999,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":22,"p2":23,"group":0,"stiffness":800.000000,"damping":8.000000,"elastic_margin":0.010000,"attribute":0,"snap":0,"comment":""},
-    {"p1":11,"p2":23,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":12,"p2":22,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":10,"p2":23,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":9,"p2":22,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":20,"p2":54,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":39,"p2":55,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":38,"p2":55,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
-    {"p1":37,"p2":54,"group":2,"stiffness":1.500000,"damping":0.980000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":11,"p2":23,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":12,"p2":22,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":10,"p2":23,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":9,"p2":22,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":20,"p2":54,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":39,"p2":55,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":38,"p2":55,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
+    {"p1":37,"p2":54,"group":2,"stiffness":3.000000,"damping":3.000000,"elastic_margin":1.000000,"attribute":0,"snap":0,"comment":""},
     {"p1":11,"p2":23,"group":2,"stiffness":200.000000,"damping":0.990000,"elastic_margin":0.400000,"attribute":8,"snap":0,"comment":""},
     {"p1":12,"p2":22,"group":2,"stiffness":200.000000,"damping":0.990000,"elastic_margin":0.400000,"attribute":8,"snap":0,"comment":""},
     {"p1":10,"p2":23,"group":2,"stiffness":200.000000,"damping":0.990000,"elastic_margin":0.400000,"attribute":8,"snap":0,"comment":""},
@@ -1062,9 +1062,53 @@
 
   ],
   "objects": [
-    {"type":"wheel","properties":{"p1":7,"p2":8,"pTop":23, "radius":0.22, "rimRadius":0.165, "mass":22.0, "refPressure":29.0}},
-    {"type":"wheel","properties":{"p1":51,"p2":6,"pTop":22,"radius":0.22, "rimRadius":0.165, "mass":22.0, "refPressure":29.0}},
-    {"type":"wheel","properties":{"p1":35,"p2":36,"pTop":55,"radius":0.22, "rimRadius":0.165, "mass":22.0, "refPressure":29.0}},
-    {"type":"wheel","properties":{"p1":33,"p2":34,"pTop":54,"radius":0.22, "rimRadius":0.165, "mass":22.0, "refPressure":29.0}}
-  ]
+  {
+    "properties": {
+      "mass": 22.0,
+      "p1": 7,
+      "p2": 8,
+      "pTop": 23,
+      "radius": 0.22,
+      "refPressure": 29.0,
+      "rimRadius": 0.165
+    },
+    "type": "wheel"
+  },
+  {
+    "properties": {
+      "mass": 22.0,
+      "p1": 51,
+      "p2": 6,
+      "pTop": 22,
+      "radius": 0.22,
+      "refPressure": 29.0,
+      "rimRadius": 0.165
+    },
+    "type": "wheel"
+  },
+  {
+    "properties": {
+      "mass": 22.0,
+      "p1": 35,
+      "p2": 36,
+      "pTop": 55,
+      "radius": 0.22,
+      "refPressure": 29.0,
+      "rimRadius": 0.165
+    },
+    "type": "wheel"
+  },
+  {
+    "properties": {
+      "mass": 22.0,
+      "p1": 33,
+      "p2": 34,
+      "pTop": 54,
+      "radius": 0.22,
+      "refPressure": 29.0,
+      "rimRadius": 0.165
+    },
+    "type": "wheel"
+  }
+]
 }

@@ -11,11 +11,69 @@ static const char* f_shader_3d_0 =
 "#version 330 core\n"
 "in vec2 uv; out vec4 color; uniform sampler2D texAlbedo;\n"
 "void main(){color=texture(texAlbedo,uv);}\n";
+// =============================================================================
+// SHADERS — LEVEL 1 (VKDR1 / OpenGL 1.x Gouraud + separate specular)
+// =============================================================================
+static const char* v_shader_3d_1 = R"(
+#version 330 core
+layout(location=0) in vec3 p;
+layout(location=1) in vec3 n;
+layout(location=2) in vec2 u;
 
+uniform mat4 m, v, pr;
+uniform vec3 lpos;
+uniform vec3 camPos;
+uniform vec3 matSpecular; // other_specular pro mapu, metal_specular pro auta
+
+out vec2 uv;
+out vec3 vPrimary;
+out vec3 vSpecular;
+
+void main() {
+    vec4 worldPos = m * vec4(p, 1.0);
+    gl_Position = pr * v * worldPos;
+    uv = u;
+
+    vec3 N = normalize(n);
+    vec3 L = normalize(lpos - worldPos.xyz);
+    vec3 V = normalize(camPos - worldPos.xyz);
+    vec3 H = normalize(L + V);
+
+    float NdotL = max(dot(N, L), 0.0);
+
+    // OpenGL 1.x: scene ambient (0.2) + LIGHT0 ambient (0.2) + LIGHT0 diffuse (1.0)
+    float primary = min(0.4 + NdotL, 1.0);
+    vPrimary = vec3(primary);
+
+    // Blinn-Phong specular s GL_SHININESS = 70.0
+    float spec = (NdotL > 0.0) ? pow(max(dot(N, H), 0.0), 70.0) : 0.0;
+    vSpecular = min(matSpecular * spec, vec3(1.0));
+}
+)";
+
+static const char* f_shader_3d_1 = R"(
+#version 330 core
+in vec2 uv;
+in vec3 vPrimary;
+in vec3 vSpecular;
+
+uniform sampler2D texAlbedo;
+out vec4 color;
+
+void main() {
+    // 0.5 odpovídá GL_TEXTURE_LOD_BIAS = 0.5f z VKDR1
+    vec4 texColor = texture(texAlbedo, uv, 0.5);
+    if (texColor.a < 0.99) discard;
+
+    // GL_SEPARATE_SPECULAR_COLOR: odlesk se přičítá až po textuře
+    vec3 finalRGB = clamp(texColor.rgb * vPrimary + vSpecular, 0.0, 1.0);
+    color = vec4(finalRGB, texColor.a);
+}
+)";
 // =============================================================================
-// SHADERS — LEVEL 1 VERTEX (shared by both level-1 fragment shaders)
+// SHADERS — LEVEL 2 VERTEX (shared by both level-2 fragment shaders)
 // =============================================================================
-static const char* v_shader_3d_1_tmpl = R"(
+static const char* v_shader_3d_2_tmpl = R"(
 #version 330 core
 layout(location=0) in vec3 p;
 layout(location=1) in vec3 n;
@@ -33,10 +91,10 @@ void main(){
 )";
 
 // =============================================================================
-// SHADERS — LEVEL 1 MAP (Phong + shadows, NO skybox reflections)
+// SHADERS — LEVEL 2 MAP (Phong + shadows, NO skybox reflections)
 // Used for static map geometry.
 // =============================================================================
-static const char* f_shader_3d_1_map_tmpl = R"(
+static const char* f_shader_3d_2_map_tmpl = R"(
 #version 330 core
 in vec2 uv; in vec3 fragPos; in vec3 normal;
 %%SHADOW_FRAG_INS%%
@@ -69,10 +127,10 @@ void main(){
 )";
 
 // =============================================================================
-// SHADERS — LEVEL 1 CAR (Phong + shadows + skybox reflections)
+// SHADERS — LEVEL 2 CAR (Phong + shadows + skybox reflections)
 // Used for car geometry only.
 // =============================================================================
-static const char* f_shader_3d_1_car_tmpl = R"(
+static const char* f_shader_3d_2_car_tmpl = R"(
 #version 330 core
 in vec2 uv; in vec3 fragPos; in vec3 normal;
 %%SHADOW_FRAG_INS%%

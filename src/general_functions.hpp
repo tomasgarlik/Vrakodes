@@ -421,3 +421,12 @@ inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_siz
     if (idx < 0) idx += map_chunks_size; // Ošetření záporných souřadnic
     return idx;
 }
+inline void setPause(bool pause){
+    paused=pause;
+    carb.pause_requested.store(pause);
+    if (pause){
+        while (!(carb.fyz_paused.load())){
+            SDL_Delay(5);
+        }
+    }
+}

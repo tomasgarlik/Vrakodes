@@ -105,16 +105,6 @@ typedef struct {
     int idx[4];
 	int group;
 } tetrahedron;
-typedef struct {
-    Vec3 normal;
-    int pt_idx;
-} HullPlane;
-typedef struct {
-    int point_indices[MAX_PARTS];
-    int point_count = 0;
-    HullPlane planes[MAX_PARTS];
-    int plane_count = 0;
-} convex_hull;
 
 
 #pragma once
@@ -216,6 +206,11 @@ struct volant {
     bool exists=false;
     float sensetivity=1.0f;
 };
+struct PlayerInput {
+    std::atomic<float> volant_pos{0.0f};
+    std::atomic<float> engine_force{0.0f};
+    std::atomic<bool> rucka{false};
+};
 typedef struct {
 	point points[MAX_PARTS];
 	joint_core joints_core[MAX_PARTS];
@@ -242,8 +237,8 @@ typedef struct {
 	float rot_x;
 	float rot_y;
 	float rot_z;
-	float volant_pos;
-	float engine_force;
+	float volant_pos=0.0f;
+	float engine_force=0.0f;
 	float breaking_score;
 	int points_count;
 	int joints_count; //all joints including snapped ones
@@ -275,10 +270,7 @@ typedef struct {
 	Vec3 vcab={0.5, 0.2};
 	int spawn_type=0;
 	int up_point=0;
-	Vec3 volume_poses[MAX_PARTS];
 	int volumes_count;
-	convex_hull* hulls;
-	int hulls_count=0;
 	std::vector<float> point_strain;
 	std::vector<unsigned int> point_strain_joint_count;
 	std::vector<float> vertex_strain;
@@ -559,7 +551,7 @@ struct debuginfostruct {
     float joint_rendered_thickness=0.01;
     float motion_amp=20.0f;
     bool enable_motion_amp=false;
-    // std::vector<std:
+    std::atomic<bool> debug_enabled{false};
 };
 struct editorObject {
     std::string name = "";
@@ -582,4 +574,32 @@ struct editorObject {
     float length = 0.0f;
     int model_id = 0;
     std::vector<collision_box> obbs={};
+};
+struct carrenderdata {
+    Vec3 points[MAX_PARTS];
+    joint_core joints_core[MAX_PARTS];
+    joint_extra joints_extra[MAX_PARTS];
+    float pos_x;
+	float pos_y;
+	float pos_z;
+    float velocity;
+    float breaking_score;
+};
+struct carsTripplebuffer {
+    std::vector<carrenderdata> cars[3];
+    std::atomic<bool> has_new_data{false};
+    std::atomic<int> ready_idx{0};
+    int fysics_idx=1;
+    int render_idx=2;
+    std::atomic<bool> fyz_paused{false};
+    std::atomic<bool> pause_requested{false};
+    std::atomic<float> slomo_slowness{1.0f};
+    std::atomic<float> nestiham_factor{1.0f};
+};
+struct PhysicsWorkerState {
+    std::atomic<int> begin{0};
+    std::atomic<int> end{0};
+    std::atomic<bool> ready{false};
+    std::atomic<bool> finished{true};
+    std::atomic<bool> stop{false};
 };

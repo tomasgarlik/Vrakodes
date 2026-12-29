@@ -217,7 +217,7 @@ void quit(int code)
     SDL_Quit();
     exit(code);
 }
-int handle_key(SDL_Keysym keysym, SDL_Window* screen)
+int handle_key(SDL_Keysym keysym, SDL_Window* screen, bool pause_enabled)
 {
 
     switch (keysym.sym) {
@@ -279,10 +279,10 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen)
 		force_hud_render=true;
 		break;
 	case SDLK_p:
-		paused=!paused;
-		    printf("PAUSING: faces=%d vertices=%d points=%d joints=%d active joints=%d\n", 
-           cars[driving_car].faces_count, cars[driving_car].vertices_count, cars[driving_car].points_count, cars[driving_car].joints_count, cars[driving_car].active_joints_count);
-		force_hud_render=true;
+		if (pause_enabled){
+			setPause(!paused);
+			force_hud_render=true;
+		}
 		break;
 	// case SDLK_l:
 	// 	slomo=!slomo;
@@ -330,17 +330,23 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen)
 		break;
 	case SDLK_r:
 		if (menu_type==3){
+			setPause(pause_zaloha);
 			menu_type=0;
 		} else {
 			menu_type=3;
 			blur_time=0.0f;
 			permission_to_add_car=true;
+			pause_zaloha=paused;
+			setPause(true);
 		}
 		break;
 	case SDLK_v:
 		if (menu_type==3){
 			menu_type=0;
+			setPause(pause_zaloha);
 		} else {
+			pause_zaloha=paused;
+			setPause(true);
 			menu_type=3;
 			blur_time=0.0f;
 		}
@@ -387,7 +393,7 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen)
 		show_minimap=!show_minimap;
 		break;
 	case SDLK_e:
-		cars[driving_car].rucka=!cars[driving_car].rucka;
+		player_input.rucka.store(!(player_input.rucka.load()));
 		break;
 	case SDLK_ESCAPE:
 
@@ -396,22 +402,31 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen)
 		if (menu_type==MENU_TYPE_NONE){
 			menu_type=MENU_TYPE_PAUSE;
 			pause_zaloha=paused;
-			paused=true;
+			setPause(true);
 		} else if (menu_type==MENU_TYPE_PAUSE){
 			menu_type=MENU_TYPE_NONE;
-			paused=pause_zaloha;
+			setPause(pause_zaloha);
 		}
 		break;
     }
     return ret;
 }
-int process_events(SDL_Window* screen)
+static inline float get_low_speed_boost(float vel) {
+	float low_speed_t = 1.0f - clamp(vel / 20.0f, 0.0f, 1.0f);
+	return 1.0f + 1.0f * low_speed_t; // 2.0x při 0 km/h -> 1.0x při 30+ km/h
+}
+int process_events(SDL_Window* screen, bool enable_pause)
 {
 	ret=0;
 	steering=false;
+	if (debug.mode==0){
+		debug.debug_enabled.store(false);
+	} else {
+		debug.debug_enabled.store(true);
+	}
 	// clic=false;
 	// While at least one event present
-ImGuiIO& io = ImGui::GetIO(); 
+	ImGuiIO& io = ImGui::GetIO(); 
 
 	while (SDL_PollEvent(&event)) {
 		ImGui_ImplSDL2_ProcessEvent(&event);
@@ -432,7 +447,7 @@ ImGuiIO& io = ImGui::GetIO();
 				ret=10;
 				break;
 			case SDL_KEYDOWN:
-				ret=handle_key(event.key.keysym,screen);
+				ret=handle_key(event.key.keysym,screen,enable_pause);
 				break;
 			case SDL_KEYUP:
 				if (event.key.keysym.sym==SDLK_LSHIFT){
@@ -466,6 +481,7 @@ ImGuiIO& io = ImGui::GetIO();
                 // if (x_mouse < -90.0f){ x_mouse = -90.0f;}
                 // lastMouseX = event.motion.x;
                 // lastMouseY = event.motion.y;
+				break;
 			case SDL_MOUSEBUTTONDOWN:
 				if (event.button.button==1){
 					prk=1;
@@ -511,7 +527,7 @@ ImGuiIO& io = ImGui::GetIO();
 
 	const Uint8* keys = SDL_GetKeyboardState(NULL);
 
-	float step = steer_speed*2.0f/fps;
+	float step = steer_speed * 2.0f / fps;
 	bool raw_gas = keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP];
 	bool raw_brake = keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN];
 
@@ -530,40 +546,45 @@ ImGuiIO& io = ImGui::GetIO();
 	float sway_delta = 0.0f;
 
 	update_drunk_inputs(post_process_fx.show_fx, post_process_fx.drunk_intensity,
-	                    raw_steer_dir, raw_gas, raw_brake,
-	                    driving_car, paused,
-	                    steer_dir, gas_active, brake_active,
-	                    sway_target, sway_delta);
+						raw_steer_dir, raw_gas, raw_brake,
+						driving_car, paused,
+						steer_dir, gas_active, brake_active,
+						sway_target, sway_delta);
+
+	float vel = carb.cars[carb.render_idx][driving_car].velocity;
+	float boost = get_low_speed_boost(vel);
+	float p1_force = 0.0f;
 
 	if (gas_active) {
-		cars[driving_car].engine_force = cars[driving_car].engine_power;
-		if (cars[driving_car].velocity < 30.0f) {
-			cars[driving_car].engine_force += cars[driving_car].engine_force * (1.0f - (cars[driving_car].velocity / 30.0f)) * 1.1f;
-		}
+		p1_force = cars[driving_car].engine_power * boost;
 		if (!last_time_gas) {
 			audio_switch_to_sound2();
 			last_time_gas = true;
 		}
+	printf("vel=%.2f | boost=%.3f | car_pow=%.1f | p1_force=%.1f\n",
+	       vel, boost, cars[driving_car].engine_power, p1_force);
 	} else {
 		if (last_time_gas) {
 			audio_switch_to_sound1();
 			last_time_gas = false;
 		}
-		cars[driving_car].engine_force = 0.0f;
+		p1_force = 0.0f;
 	}
 
 	if (brake_active) {
-		cars[driving_car].engine_force = -cars[driving_car].engine_power;
+		p1_force = -cars[driving_car].engine_power * boost;
 	}
 
-	float& vp = cars[driving_car].volant_pos;
+
+	player_input.engine_force.store(p1_force);
+
+	float vp = player_input.volant_pos.load();
 	if (steer_dir != 0) {
 		steering = true;
 		bool turning_out = (vp * steer_dir >= 0.0f);
 		float active_step = turning_out ? (step * (0.35f + 1.3f * fabsf(vp))) : step;
 		vp += active_step * (float)steer_dir + sway_delta;
 	}
-
 	if (keys[SDL_SCANCODE_F]) {
 		FOV = zoom_fov;
 	} else {
@@ -580,20 +601,27 @@ ImGuiIO& io = ImGui::GetIO();
 			vp = sway_target;
 		}
 	}
-	cars[driving_car].volant_pos=clamp(cars[driving_car].volant_pos,-1.0f, 1.0f);
+	player_input.volant_pos.store(clamp(vp, -1.0f, 1.0f));
+
 	if (cars.size() >= 2) {
-		cardata& c = (driving_car == 1) ? cars[0] : cars[1];
+		int p2_idx = (driving_car == 1) ? 0 : 1;
+		cardata& c = cars[p2_idx];
 		float c_step = c.steer_speed * 2.0f / fps;
 
+		float p2_vel = 0.0f;
+		if (p2_idx < (int)carb.cars[carb.render_idx].size()) {
+			p2_vel = carb.cars[carb.render_idx][p2_idx].velocity;
+		}
+		float p2_boost = get_low_speed_boost(p2_vel);
+
+		float p2_force = 0.0f;
 		if (keys[SDL_SCANCODE_I]) {
-			c.engine_force = c.engine_power;
-		} else {
-			c.engine_force = 0.0f;
+			p2_force = c.engine_power * p2_boost;
 		}
 		if (keys[SDL_SCANCODE_K]) {
-			c.engine_force = -c.engine_power;
+			p2_force = -c.engine_power * p2_boost;
 		}
-
+		player2_input.engine_force.store(p2_force);
 		bool c_steering = false;
 		int c_steer_dir = 0;
 		if (keys[SDL_SCANCODE_L]) {
@@ -603,7 +631,7 @@ ImGuiIO& io = ImGui::GetIO();
 			c_steer_dir += 1;
 		}
 
-		float& cvp = c.volant_pos;
+		float cvp = player2_input.volant_pos.load();
 		if (c_steer_dir != 0) {
 			c_steering = true;
 			bool turning_out = (cvp * c_steer_dir >= 0.0f);
@@ -621,7 +649,7 @@ ImGuiIO& io = ImGui::GetIO();
 			}
 		}
 
-		c.volant_pos = clamp(c.volant_pos, -1.0f, 1.0f);
+		player2_input.volant_pos.store(clamp(cvp, -1.0f, 1.0f));
 	}
 	selected_car=clamp(selected_car,0,number_of_vehicles-1);
 
@@ -630,7 +658,7 @@ ImGuiIO& io = ImGui::GetIO();
 	return ret;
 }
 void run_essencials(){
-    process_events(screen);
+    process_events(screen,false);
     // render_hud();
     render();
     SDL_GL_SwapWindow(window);

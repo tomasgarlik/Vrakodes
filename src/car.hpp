@@ -19,12 +19,12 @@
 #include "types.hpp"
 #include "global_vars.hpp"
 #endif
-float get_car_rotation_y(cardata& car) {
+float get_car_rotation_y(cardata& car, int car_ind) {
     // 1. Získáme pozice kol
-    point &pLF = car.points[car.wheel_LF];
-    point &pRF = car.points[car.wheel_RF];
-    point &pLB = car.points[car.wheel_LB];
-    point &pRB = car.points[car.wheel_RB];
+    Vec3 &pLF = carb.cars[carb.render_idx][car_ind].points[car.wheel_LF];
+    Vec3 &pRF = carb.cars[carb.render_idx][car_ind].points[car.wheel_RF];
+    Vec3 &pLB = carb.cars[carb.render_idx][car_ind].points[car.wheel_LB];
+    Vec3 &pRB = carb.cars[carb.render_idx][car_ind].points[car.wheel_RB];
 
     // 2. Spočítáme střed přední nápravy (Front Center)
     float frontX = (pLF.x + pRF.x) * 0.5f;
@@ -111,12 +111,12 @@ struct CarPose {
     CarAngles angles;
 };
 
-CarPose get_car_pose(cardata& car) {
-    point &pLF = car.points[car.wheel_LF];
-    point &pRF = car.points[car.wheel_RF];
-    point &pLB = car.points[car.wheel_LB];
-    point &pRB = car.points[car.wheel_RB];
-    point &pUp = car.points[car.up_point];
+CarPose get_car_pose(cardata& car, int car_index) {
+    Vec3 &pLF = carb.cars[carb.render_idx][car_index].points[car.wheel_LF];
+    Vec3 &pRF = carb.cars[carb.render_idx][car_index].points[car.wheel_RF];
+    Vec3 &pLB = carb.cars[carb.render_idx][car_index].points[car.wheel_LB];
+    Vec3 &pRB = carb.cars[carb.render_idx][car_index].points[car.wheel_RB];
+    Vec3 &pUp = carb.cars[carb.render_idx][car_index].points[car.up_point];
 
     Vec3 front  = { (pLF.x + pRF.x) * 0.5f, (pLF.y + pRF.y) * 0.5f, (pLF.z + pRF.z) * 0.5f };
     Vec3 back   = { (pLB.x + pRB.x) * 0.5f, (pLB.y + pRB.y) * 0.5f, (pLB.z + pRB.z) * 0.5f };
@@ -134,7 +134,7 @@ CarPose get_car_pose(cardata& car) {
     pose.fwd   = fwd;
 
     // 2. Úhly pro OpenGL
-    pose.angles.yaw   = -get_car_rotation_y(car) * RAD_DEG - 270.0f;
+    pose.angles.yaw   = -get_car_rotation_y(car,car_index) * RAD_DEG - 270.0f;
     pose.angles.pitch =  atan2f(fwd.y, sqrtf(fwd.x * fwd.x + fwd.z * fwd.z)) * RAD_DEG;
     pose.angles.roll  =  atan2f(right.y, up.y) * RAD_DEG; // Bez mínusu -> naklání se s autem
 
@@ -153,7 +153,6 @@ inline Vec3 vec3_lerp(Vec3 a, Vec3 b, float t) {
 // Vec3 smooth_up  = {0, 1, 0};
 
 void update_first_person_camera(
-    cardata& car,
     float fps,
     Vec3& smooth_fwd, Vec3& smooth_up,
     float& x_rot, float& y_rot, float& z_rot,
@@ -162,8 +161,8 @@ void update_first_person_camera(
     float dt = 1.0f / fmaxf(fps, 1.0f);
     if (dt < 0.001f) dt = 0.001f;
     if (dt > 0.05f)  dt = 0.05f;
-
-    CarPose pose = get_car_pose(car);
+    cardata& car=cars[driving_car];
+    CarPose pose = get_car_pose(car,driving_car);
 
     float cutoff_hz = 10.0f; // vyšší hodnota = ostřejší reakce
     float alpha = 1.0f - expf(-cutoff_hz * dt);
@@ -188,9 +187,9 @@ void update_first_person_camera(
     float forward_offset = -car.vcab.z;
 
     Vec3 target_pos = {
-        car.pos_x + pose.right.x * side_offset + pose.up.x * up_offset + pose.fwd.x * forward_offset,
-        car.pos_y + pose.right.y * side_offset + pose.up.y * up_offset + pose.fwd.y * forward_offset,
-        car.pos_z + pose.right.z * side_offset + pose.up.z * up_offset + pose.fwd.z * forward_offset
+        carb.cars[carb.render_idx][driving_car].pos_x + pose.right.x * side_offset + pose.up.x * up_offset + pose.fwd.x * forward_offset,
+        carb.cars[carb.render_idx][driving_car].pos_y + pose.right.y * side_offset + pose.up.y * up_offset + pose.fwd.y * forward_offset,
+        carb.cars[carb.render_idx][driving_car].pos_z + pose.right.z * side_offset + pose.up.z * up_offset + pose.fwd.z * forward_offset
     };
 
     // 4. Stav kamery (setrvačnost buzená vyfiltrovaným zrychlením)
@@ -429,22 +428,25 @@ void init_car_volant(cardata& car) {
 }
 
 // Zavolej každý frame po fyzice (před vykreslením / uploadem vertex bufferu)
-void update_car_volant_mesh(cardata& car) {
+void update_car_volant_mesh(cardata& car, const carrenderdata& rdata) {
     if (!car.volant.exists) return;
     if (car.volant.vertex_last < car.volant.vertex_first) return;
+    if (car.volant.p1 < 0 || car.volant.p1 >= car.points_count ||
+        car.volant.p2 < 0 || car.volant.p2 >= car.points_count ||
+        car.volant.pRef < 0 || car.volant.pRef >= car.points_count) {
+        return;
+    }
 
-    Vec3 p1   = get_volant_node_pos(car, car.volant.p1);
-    Vec3 p2   = get_volant_node_pos(car, car.volant.p2);
-    Vec3 pRef = get_volant_node_pos(car, car.volant.pRef);
+    const Vec3& p1   = rdata.points[car.volant.p1];
+    const Vec3& p2   = rdata.points[car.volant.p2];
+    const Vec3& pRef = rdata.points[car.volant.pRef];
 
     Vec3 right, up, axis;
     if (!build_volant_basis(p1, p2, pRef, right, up, axis)) {
         return; // při extrémní deformaci nechá poslední platnou polohu místo NaN
     }
 
-    // volant_pos jede od -max_steer do +max_steer => poměr v <-1, 1>, sensetivity = 1.0f znamená ±360°
     constexpr float TWO_PI = 6.28318530718f;
-    // Kdyby se volant točil na opačnou stranu, dej mínus před ratio (nebo zápornou sensetivity)
     float angle = car.volant_pos * TWO_PI * car.volant.sensetivity;
 
     float cs = cosf(angle);
@@ -735,6 +737,117 @@ void change_driving_car_vars(){
     niceni=cars[driving_car].niceni;
     return;
 }
+Vec3 rotate_vector_by_car(cardata& car, Vec3 v) {
+    // 1. Směr DOPŘEDU (otočený o 180 - prohozeno back a front)
+    Vec3 fwd = {
+        ((car.points[car.wheel_LB].x + car.points[car.wheel_RB].x) * 0.5f) - ((car.points[car.wheel_LF].x + car.points[car.wheel_RF].x) * 0.5f),
+        ((car.points[car.wheel_LB].y + car.points[car.wheel_RB].y) * 0.5f) - ((car.points[car.wheel_LF].y + car.points[car.wheel_RF].y) * 0.5f),
+        ((car.points[car.wheel_LB].z + car.points[car.wheel_RB].z) * 0.5f) - ((car.points[car.wheel_LF].z + car.points[car.wheel_RF].z) * 0.5f)
+    };
+    fwd = normalize(fwd);
+
+    // 2. Směr DOPRAVA (otočený o 180 - prohozeno RF a LF)
+    Vec3 side = {
+        car.points[car.wheel_LF].x - car.points[car.wheel_RF].x,
+        car.points[car.wheel_LF].y - car.points[car.wheel_RF].y,
+        car.points[car.wheel_LF].z - car.points[car.wheel_RF].z
+    };
+    side = normalize(side);
+
+    // 3. Směr NAHORU (Zůstává stejný, protože (-fwd) x (-side) = fwd x side)
+    Vec3 up = {
+        fwd.y * side.z - fwd.z * side.y,
+        fwd.z * side.x - fwd.x * side.z,
+        fwd.x * side.y - fwd.y * side.x
+    };
+    up = normalize(up);
+
+    // 4. Finální transformace
+    Vec3 result;
+    result.x = v.x * side.x + v.y * up.x + v.z * fwd.x;
+    result.y = v.x * side.y + v.y * up.y + v.z * fwd.y;
+    result.z = v.x * side.z + v.y * up.z + v.z * fwd.z;
+
+    return result;
+}
+float get_car_rotation_x(cardata& car) {
+    // 1. Směrový vektor DOPŘEDU
+    float fwdX = ((car.points[car.wheel_LF].x + car.points[car.wheel_RF].x) * 0.5f) - 
+                 ((car.points[car.wheel_LB].x + car.points[car.wheel_RB].x) * 0.5f);
+    float fwdY = ((car.points[car.wheel_LF].y + car.points[car.wheel_RF].y) * 0.5f) - 
+                 ((car.points[car.wheel_LB].y + car.points[car.wheel_RB].y) * 0.5f);
+    float fwdZ = ((car.points[car.wheel_LF].z + car.points[car.wheel_RF].z) * 0.5f) - 
+                 ((car.points[car.wheel_LB].z + car.points[car.wheel_RB].z) * 0.5f);
+
+    // 2. Směrový vektor DOPRAVA
+    float rightX = car.points[car.wheel_RF].x - car.points[car.wheel_LF].x;
+    float rightY = car.points[car.wheel_RF].y - car.points[car.wheel_LF].y;
+    float rightZ = car.points[car.wheel_RF].z - car.points[car.wheel_LF].z;
+
+    // 3. Vektor NAHORU (pomocný bod střechy pomocí křížového součinu)
+    float upY = (fwdZ * rightX) - (fwdX * rightZ);
+
+    // 4. Výpočet úhlu
+    float distXZ = sqrtf(fwdX * fwdX + fwdZ * fwdZ);
+    float angleX = atan2f(fwdY, distXZ);
+
+    // FIX: Pokud upY míří dolů, auto je na střeše
+    if (upY < 0) {
+        angleX = (fwdY > 0) ? (PI - angleX) : (-PI - angleX);
+    }
+
+    return angleX;
+}
+float get_car_rotation_z(cardata& car) {
+    // 1. Vektory (znovu, pro jistotu kompletní funkce)
+    float fwdX = ((car.points[car.wheel_LF].x + car.points[car.wheel_RF].x) * 0.5f) - 
+                 ((car.points[car.wheel_LB].x + car.points[car.wheel_RB].x) * 0.5f);
+    float fwdZ = ((car.points[car.wheel_LF].z + car.points[car.wheel_RF].z) * 0.5f) - 
+                 ((car.points[car.wheel_LB].z + car.points[car.wheel_RB].z) * 0.5f);
+
+    float rightX = car.points[car.wheel_RF].x - car.points[car.wheel_LF].x;
+    float rightY = car.points[car.wheel_RF].y - car.points[car.wheel_LF].y;
+    float rightZ = car.points[car.wheel_RF].z - car.points[car.wheel_LF].z;
+
+    // 2. Vektor NAHORU
+    float upY = (fwdZ * rightX) - (fwdX * rightZ);
+
+    // 3. Výpočet úhlu náklonu
+    float distSideXZ = sqrtf(rightX * rightX + rightZ * rightZ);
+    float angleZ = atan2f(rightY, distSideXZ);
+
+    // FIX: Pokud jsme na střeše, Roll musí jít k PI (180 stupňů)
+    if (upY < 0) {
+        angleZ = (rightY > 0) ? (PI - angleZ) : (-PI - angleZ);
+    }
+
+    return angleZ;
+}
+#include "system3.hpp"
+#include "system4.hpp"
+static bool strain_display_force = false;
+void toggle_strain_display_mode(){
+    strain_display_force=!strain_display_force;
+    printf("Technical car view: %s\n", strain_display_force ? "joint force" : "strain");
+}
+void calculate_car_deformation_0(cardata& car){
+    for (i=0;i<car.body_vertices_count;i++){
+        car_vertex& v=car.vertices[i];
+        Vec3 v_pos={v.x, v.y, v.z};
+        float best_dist=1e15f;
+        int best_ind=0;
+        for (j=0;j<car.points_count;j++){
+            point& p=car.points[j];
+            Vec3 p_pos={p.x, p.y, p.z};
+            float dist=get_dist(v_pos,p_pos);
+            if (dist<best_dist){
+                best_dist=dist;
+                best_ind=j;
+            }
+        }
+        v.fyz_ref_points[0]=best_ind;
+    }
+}
 void calculate_car_deformation_1(cardata& car) {
     for (j=0;j<MAX_GROUPS;j++){
         for (int i = 0; i < car.body_vertices_count; i++) {
@@ -859,39 +972,6 @@ void calculate_car_deformation_1(cardata& car) {
         }
     }
 }
-void update_car_mesh_1(cardata& car) {
-    for (int i = 0; i < car.body_vertices_count; i++) {
-        car_vertex &vv = car.vertices[i];
-        if (vv.fyz_ref_points[0] < 0 || vv.fyz_ref_points[0] >= car.points_count ||
-            vv.fyz_ref_points[1] < 0 || vv.fyz_ref_points[1] >= car.points_count ||
-            vv.fyz_ref_points[2] < 0 || vv.fyz_ref_points[2] >= car.points_count) {
-            continue;
-        }
-        // Získej aktuální pozice fyzikálních bodů
-        point &pA = car.points[vv.fyz_ref_points[0]];
-        point &pB = car.points[vv.fyz_ref_points[1]];
-        point &pC = car.points[vv.fyz_ref_points[2]];
-        
-        Vec3 A = {pA.x, pA.y, pA.z};
-        Vec3 B = {pB.x, pB.y, pB.z};
-        Vec3 C = {pC.x, pC.y, pC.z};
-
-        // 1. Základní pozice na ploše trojúhelníku pomocí vah
-        float newX = A.x * vv.weights[0] + B.x * vv.weights[1] + C.x * vv.weights[2];
-        float newY = A.y * vv.weights[0] + B.y * vv.weights[1] + C.y * vv.weights[2];
-        float newZ = A.z * vv.weights[0] + B.z * vv.weights[1] + C.z * vv.weights[2];
-
-        // 2. Přidání height_offsetu ve směru aktuální normály
-        Vec3 normal = normalize(cross(sub(B, A), sub(C, A)));
-        
-        vv.x = newX + normal.x * vv.height_offset;
-        vv.y = newY + normal.y * vv.height_offset;
-        vv.z = newZ + normal.z * vv.height_offset;
-        
-        // Bonus: Update vizuální normály vertexu (aby fungovalo stínování při deformaci)
-        vv.nx = normal.x; vv.ny = normal.y; vv.nz = normal.z;
-    }
-}
 void calculate_car_deformation_2(cardata& car) {
     for (int j=0; j<MAX_GROUPS; j++) {
         for (int i = 0; i < car.body_vertices_count; i++) {
@@ -974,186 +1054,98 @@ void calculate_car_deformation_2(cardata& car) {
         }
     }
 }
-Vec3 rotate_vector_by_car(cardata& car, Vec3 v) {
-    // 1. Směr DOPŘEDU (otočený o 180 - prohozeno back a front)
-    Vec3 fwd = {
-        ((car.points[car.wheel_LB].x + car.points[car.wheel_RB].x) * 0.5f) - ((car.points[car.wheel_LF].x + car.points[car.wheel_RF].x) * 0.5f),
-        ((car.points[car.wheel_LB].y + car.points[car.wheel_RB].y) * 0.5f) - ((car.points[car.wheel_LF].y + car.points[car.wheel_RF].y) * 0.5f),
-        ((car.points[car.wheel_LB].z + car.points[car.wheel_RB].z) * 0.5f) - ((car.points[car.wheel_LF].z + car.points[car.wheel_RF].z) * 0.5f)
-    };
-    fwd = normalize(fwd);
-
-    // 2. Směr DOPRAVA (otočený o 180 - prohozeno RF a LF)
-    Vec3 side = {
-        car.points[car.wheel_LF].x - car.points[car.wheel_RF].x,
-        car.points[car.wheel_LF].y - car.points[car.wheel_RF].y,
-        car.points[car.wheel_LF].z - car.points[car.wheel_RF].z
-    };
-    side = normalize(side);
-
-    // 3. Směr NAHORU (Zůstává stejný, protože (-fwd) x (-side) = fwd x side)
-    Vec3 up = {
-        fwd.y * side.z - fwd.z * side.y,
-        fwd.z * side.x - fwd.x * side.z,
-        fwd.x * side.y - fwd.y * side.x
-    };
-    up = normalize(up);
-
-    // 4. Finální transformace
-    Vec3 result;
-    result.x = v.x * side.x + v.y * up.x + v.z * fwd.x;
-    result.y = v.x * side.y + v.y * up.y + v.z * fwd.y;
-    result.z = v.x * side.z + v.y * up.z + v.z * fwd.z;
-
-    return result;
-}
-float get_car_rotation_x(cardata& car) {
-    // 1. Směrový vektor DOPŘEDU
-    float fwdX = ((car.points[car.wheel_LF].x + car.points[car.wheel_RF].x) * 0.5f) - 
-                 ((car.points[car.wheel_LB].x + car.points[car.wheel_RB].x) * 0.5f);
-    float fwdY = ((car.points[car.wheel_LF].y + car.points[car.wheel_RF].y) * 0.5f) - 
-                 ((car.points[car.wheel_LB].y + car.points[car.wheel_RB].y) * 0.5f);
-    float fwdZ = ((car.points[car.wheel_LF].z + car.points[car.wheel_RF].z) * 0.5f) - 
-                 ((car.points[car.wheel_LB].z + car.points[car.wheel_RB].z) * 0.5f);
-
-    // 2. Směrový vektor DOPRAVA
-    float rightX = car.points[car.wheel_RF].x - car.points[car.wheel_LF].x;
-    float rightY = car.points[car.wheel_RF].y - car.points[car.wheel_LF].y;
-    float rightZ = car.points[car.wheel_RF].z - car.points[car.wheel_LF].z;
-
-    // 3. Vektor NAHORU (pomocný bod střechy pomocí křížového součinu)
-    float upY = (fwdZ * rightX) - (fwdX * rightZ);
-
-    // 4. Výpočet úhlu
-    float distXZ = sqrtf(fwdX * fwdX + fwdZ * fwdZ);
-    float angleX = atan2f(fwdY, distXZ);
-
-    // FIX: Pokud upY míří dolů, auto je na střeše
-    if (upY < 0) {
-        angleX = (fwdY > 0) ? (PI - angleX) : (-PI - angleX);
+void calculate_car_deformation(cardata& car) {
+    printf("calculating car deformation\n");
+    if (car.deformation_system == 0) {
+        calculate_car_deformation_0(car);
+    } else if (car.deformation_system == 1) {
+        calculate_car_deformation_1(car);
+    } else if (car.deformation_system == 2) {
+        calculate_car_deformation_2(car);
+    } else if (car.deformation_system == 3) {
+        calculate_car_deformation_3(car);
+    } else if (car.deformation_system == 4) {
+        calculate_car_deformation_4(car);
     }
-
-    return angleX;
 }
-float get_car_rotation_z(cardata& car) {
-    // 1. Vektory (znovu, pro jistotu kompletní funkce)
-    float fwdX = ((car.points[car.wheel_LF].x + car.points[car.wheel_RF].x) * 0.5f) - 
-                 ((car.points[car.wheel_LB].x + car.points[car.wheel_RB].x) * 0.5f);
-    float fwdZ = ((car.points[car.wheel_LF].z + car.points[car.wheel_RF].z) * 0.5f) - 
-                 ((car.points[car.wheel_LB].z + car.points[car.wheel_RB].z) * 0.5f);
 
-    float rightX = car.points[car.wheel_RF].x - car.points[car.wheel_LF].x;
-    float rightY = car.points[car.wheel_RF].y - car.points[car.wheel_LF].y;
-    float rightZ = car.points[car.wheel_RF].z - car.points[car.wheel_LF].z;
-
-    // 2. Vektor NAHORU
-    float upY = (fwdZ * rightX) - (fwdX * rightZ);
-
-    // 3. Výpočet úhlu náklonu
-    float distSideXZ = sqrtf(rightX * rightX + rightZ * rightZ);
-    float angleZ = atan2f(rightY, distSideXZ);
-
-    // FIX: Pokud jsme na střeše, Roll musí jít k PI (180 stupňů)
-    if (upY < 0) {
-        angleZ = (rightY > 0) ? (PI - angleZ) : (-PI - angleZ);
-    }
-
-    return angleZ;
-}
-void update_car_mesh_2(cardata& car) {
-    car.rot_y=get_car_rotation_y(car);
-    car.rot_x=get_car_rotation_x(car);
-    car.rot_z=get_car_rotation_z(car);
+void update_car_mesh_0(cardata& car, const carrenderdata& rdata) {
     for (int i = 0; i < car.body_vertices_count; i++) {
-        car_vertex &vv = car.vertices[i];
-        if (vv.fyz_ref_points[0]==-1 || vv.fyz_ref_points[1]==-1 ||vv.fyz_ref_points[2]==-1){continue;}
-        point &pA = car.points[vv.fyz_ref_points[0]];
-        point &pB = car.points[vv.fyz_ref_points[1]];
-        point &pC = car.points[vv.fyz_ref_points[2]];
-        
-        Vec3 A = {pA.x, pA.y, pA.z};
-        Vec3 B = {pB.x, pB.y, pB.z};
-        Vec3 C = {pC.x, pC.y, pC.z};
+        car_vertex& v = car.vertices[i];
+        int ref = v.fyz_ref_points[0];
+        if (ref < 0 || ref >= car.points_count) continue;
+        const Vec3& p = rdata.points[ref];
+        v.x = p.x;
+        v.y = p.y;
+        v.z = p.z;
+    }
+}
+void update_car_mesh_1(cardata& car, const carrenderdata& rdata) {
+    for (int i = 0; i < car.body_vertices_count; i++) {
+        car_vertex& vv = car.vertices[i];
+        if (vv.fyz_ref_points[0] < 0 || vv.fyz_ref_points[0] >= car.points_count ||
+            vv.fyz_ref_points[1] < 0 || vv.fyz_ref_points[1] >= car.points_count ||
+            vv.fyz_ref_points[2] < 0 || vv.fyz_ref_points[2] >= car.points_count) {
+            continue;
+        }
+        const Vec3& A = rdata.points[vv.fyz_ref_points[0]];
+        const Vec3& B = rdata.points[vv.fyz_ref_points[1]];
+        const Vec3& C = rdata.points[vv.fyz_ref_points[2]];
 
-        // Calculate triangle center using barycentric weights
+        float newX = A.x * vv.weights[0] + B.x * vv.weights[1] + C.x * vv.weights[2];
+        float newY = A.y * vv.weights[0] + B.y * vv.weights[1] + C.y * vv.weights[2];
+        float newZ = A.z * vv.weights[0] + B.z * vv.weights[1] + C.z * vv.weights[2];
+
+        Vec3 normal = normalize(cross(sub(B, A), sub(C, A)));
+
+        vv.x = newX + normal.x * vv.height_offset;
+        vv.y = newY + normal.y * vv.height_offset;
+        vv.z = newZ + normal.z * vv.height_offset;
+
+        vv.nx = normal.x;
+        vv.ny = normal.y;
+        vv.nz = normal.z;
+    }
+}
+
+void update_car_mesh_2(cardata& car, const carrenderdata& rdata, int car_ind) {
+    car.rot_y = get_car_rotation_y(car, car_ind);
+    car.rot_x = get_car_rotation_x(car);
+    car.rot_z = get_car_rotation_z(car);
+
+    for (int i = 0; i < car.body_vertices_count; i++) {
+        car_vertex& vv = car.vertices[i];
+        if (vv.fyz_ref_points[0] < 0 || vv.fyz_ref_points[0] >= car.points_count ||
+            vv.fyz_ref_points[1] < 0 || vv.fyz_ref_points[1] >= car.points_count ||
+            vv.fyz_ref_points[2] < 0 || vv.fyz_ref_points[2] >= car.points_count) {
+            continue;
+        }
+        const Vec3& A = rdata.points[vv.fyz_ref_points[0]];
+        const Vec3& B = rdata.points[vv.fyz_ref_points[1]];
+        const Vec3& C = rdata.points[vv.fyz_ref_points[2]];
+
         Vec3 triangleCenter = {
             A.x * vv.weights[0] + B.x * vv.weights[1] + C.x * vv.weights[2],
             A.y * vv.weights[0] + B.y * vv.weights[1] + C.y * vv.weights[2],
             A.z * vv.weights[0] + B.z * vv.weights[1] + C.z * vv.weights[2]
         };
 
-        // Rotate the relative offset by car's current rotation
         Vec3 rotatedOffset = rotate_vector_by_car(car, vv.relative_offset);
 
-        // Final vertex position = triangle center + rotated offset
         vv.x = triangleCenter.x + rotatedOffset.x;
         vv.y = triangleCenter.y + rotatedOffset.y;
         vv.z = triangleCenter.z + rotatedOffset.z;
     }
 }
-void calculate_car_deformation_0(cardata& car){
-    for (i=0;i<car.body_vertices_count;i++){
-        car_vertex& v=car.vertices[i];
-        Vec3 v_pos={v.x, v.y, v.z};
-        float best_dist=1e15f;
-        int best_ind=0;
-        for (j=0;j<car.points_count;j++){
-            point& p=car.points[j];
-            Vec3 p_pos={p.x, p.y, p.z};
-            float dist=get_dist(v_pos,p_pos);
-            if (dist<best_dist){
-                best_dist=dist;
-                best_ind=j;
-            }
-        }
-        v.fyz_ref_points[0]=best_ind;
-    }
-}
-void update_car_mesh_0(cardata& car){
-    for (i=0;i<car.body_vertices_count;i++){
-        car_vertex& v=car.vertices[i];
-        point& p=car.points[v.fyz_ref_points[0]];
-        v.x=p.x;
-        v.y=p.y;
-        v.z=p.z;
-    }
-}
 
-#include "system3.hpp"
-#include "system4.hpp"
-static bool strain_display_force = false;
-
-void toggle_strain_display_mode(){
-    strain_display_force=!strain_display_force;
-    printf("Technical car view: %s\n", strain_display_force ? "joint force" : "strain");
-}
-
-void calculate_car_deformation(){
-    printf("calculating car deformation\n");
-    for (int mlem=0;mlem<cars.size();mlem++){
-        cardata& car=cars[mlem];
-        if (car.deformation_system==0){
-            calculate_car_deformation_0(car);
-        } else if (car.deformation_system==1){
-            calculate_car_deformation_1(car);
-        } else if (car.deformation_system==2){
-            calculate_car_deformation_2(car);
-        } else if (car.deformation_system==3){
-            calculate_car_deformation_3(car);
-        } else if (car.deformation_system==4){
-            calculate_car_deformation_4(car);
-        }
-    }
-}
-void update_car_wheel_mesh(cardata& car) {
+void update_car_wheel_mesh(cardata& car, const carrenderdata& rdata) {
     for (int wi = 0; wi < car.wheels_count; wi++) {
         const wheel& w = car.wheels[wi];
         if (w.vertex_last <= w.vertex_first) continue;
 
-        // Střed kola jako průměrná pozice p1 a p2 (pokud už to nemáš přímo v w.hubCenter)
-        point p1=car.points[w.p1];
-        point p2=car.points[w.p2];
-        Vec3 center = {(p1.x+p2.x)/2.0f,(p1.y+p2.y)/2.0f,(p1.z+p2.z)/2.0f};
+        const Vec3& p1 = rdata.points[w.p1];
+        const Vec3& p2 = rdata.points[w.p2];
+        Vec3 center = {(p1.x + p2.x) / 2.0f, (p1.y + p2.y) / 2.0f, (p1.z + p2.z) / 2.0f};
         Vec3 upDir = v_mul(w.downDir, -1.0f);
 
         float cosRot = std::cos(w.rotationAngle);
@@ -1174,12 +1166,10 @@ void update_car_wheel_mesh(cardata& car) {
         for (int i = w.vertex_first; i <= w.vertex_last; i++) {
             car_vertex& cv = car.vertices[i];
 
-            // Výchozí lokální pozice (poklice = +Y, poloměr = X-Z)
             float lx = cv.weights[0];
             float ly = cv.weights[1];
             float lz = cv.weights[2];
 
-            // 1. Rotace kolem lokální osy Y (v rovině X-Z)
             float rotX = lx * cosRot - lz * sinRot;
             float rotZ = lx * sinRot + lz * cosRot;
             float r = std::sqrt(rotX * rotX + rotZ * rotZ);
@@ -1187,7 +1177,6 @@ void update_car_wheel_mesh(cardata& car) {
             float defl = 0.0f;
             float bulge = 0.0f;
 
-            // 2. Deformace pneumatiky podle raycastů
             if (r > w.rimRadius && w.activeContacts > 0) {
                 float tireFactor = std::min(std::max((r - w.rimRadius) / tireHeight, 0.0f), 1.0f);
                 Vec3 radialWorld = v_norm(v_add(v_mul(upDir, rotX), v_mul(w.forwardDir, rotZ)));
@@ -1204,13 +1193,11 @@ void update_car_wheel_mesh(cardata& car) {
                 bulge = defl * 0.35f * std::sin(tireFactor * 3.14159265f);
             }
 
-            // 3. Aplikace stlačení (X, Z) a vyboulení bočnice do stran (Y)
             float scaleR = (r > 1e-5f) ? ((r - defl) / r) : 1.0f;
             float finalX = rotX * scaleR;
             float finalY = ly + ((ly >= 0.0f) ? bulge : -bulge);
             float finalZ = rotZ * scaleR;
 
-            // 4. Převod do světových souřadnic (lokální Y jde podél osy nápravy axleDir)
             Vec3 worldPos = v_add(center,
                             v_add(v_mul(w.axleDir, finalY),
                             v_add(v_mul(upDir, finalX),
@@ -1222,23 +1209,31 @@ void update_car_wheel_mesh(cardata& car) {
         }
     }
 }
-void update_car_mesh(){
-    for (int mlem=0;mlem<cars.size();mlem++){
-        cardata& car=cars[mlem];
-        update_car_wheel_mesh(car);
-        update_car_volant_mesh(car);
-        if (car.deformation_system==0){
-            update_car_mesh_0(car);
-        } else if (car.deformation_system==1){
-            update_car_mesh_1(car);
-        } else if (car.deformation_system==2){
-            update_car_mesh_2(car);
-        } else if (car.deformation_system==3){
-            update_car_mesh_3(car);
-        } else if (car.deformation_system==4){
-            update_car_mesh_4(car);
+
+void update_car_mesh() {
+    int ridx = carb.render_idx;
+    int car_count = std::min((int)cars.size(), (int)carb.cars[ridx].size());
+
+    for (int mlem = 0; mlem < car_count; mlem++) {
+        cardata& car = cars[mlem];
+        const carrenderdata& rdata = carb.cars[ridx][mlem];
+
+        update_car_wheel_mesh(car, rdata);
+        update_car_volant_mesh(car, rdata); // pokud volant čte body, přidej mu taky rdata
+
+        if (car.deformation_system == 0) {
+            update_car_mesh_0(car, rdata);
+        } else if (car.deformation_system == 1) {
+            update_car_mesh_1(car, rdata);
+        } else if (car.deformation_system == 2) {
+            update_car_mesh_2(car, rdata,mlem);
+        } else if (car.deformation_system == 3) {
+            update_car_mesh_3(car, rdata);
+        } else if (car.deformation_system == 4) {
+            update_car_mesh_4(car, rdata);
         }
-        if (technical_render){
+
+        if (technical_render) {
             car.point_strain.resize(car.points_count, 0.0f);
             car.point_strain_joint_count.resize(car.points_count, 0);
             std::fill(car.point_strain.begin(), car.point_strain.end(), 0.0f);
@@ -1246,127 +1241,128 @@ void update_car_mesh(){
 
             std::vector<float> joint_forces;
             std::vector<unsigned char> valid_force_joints;
-            if (strain_display_force){
+            if (strain_display_force) {
                 joint_forces.resize(car.joints_count, 0.0f);
                 valid_force_joints.resize(car.joints_count, 0);
             }
 
-            for (int joint_index=0; joint_index<car.active_joints_count; joint_index++){
-                const joint_core& jc=car.joints_core[joint_index];
-                const joint_extra& je=car.joints_extra[joint_index];
-                if (jc.p1<0 || jc.p1>=car.points_count || jc.p2<0 || jc.p2>=car.points_count){
+            for (int joint_index = 0; joint_index < car.active_joints_count; joint_index++) {
+                const joint_core& jc = rdata.joints_core[joint_index];
+                const joint_extra& je = rdata.joints_extra[joint_index];
+                if (jc.p1 < 0 || jc.p1 >= car.points_count || jc.p2 < 0 || jc.p2 >= car.points_count) {
                     continue;
                 }
 
-                const point& a=car.points[jc.p1];
-                const point& b=car.points[jc.p2];
-                float dx=b.x-a.x;
-                float dy=b.y-a.y;
-                float dz=b.z-a.z;
-                float distance=sqrtf(dx*dx+dy*dy+dz*dz);
-                float value=0.0f;
-                if (strain_display_force){
-                    if ((je.attribute==ATTRIBUTE_ICJ && !(distance<jc.rest_len-jc.rest_len*je.elastic_margin))){
+                const Vec3& a = rdata.points[jc.p1];
+                const Vec3& b = rdata.points[jc.p2];
+                float dx = b.x - a.x;
+                float dy = b.y - a.y;
+                float dz = b.z - a.z;
+                float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+
+                if (strain_display_force) {
+                    if (distance < 1e-6f) continue;
+                    if (je.attribute == ATTRIBUTE_ICJ && !(distance < jc.rest_len - jc.rest_len * je.elastic_margin)) {
                         continue;
                     }
 
-                    float displacement=distance-jc.rest_len;
-                    float spring_force=jc.stiffness*displacement*20000.0f;
+                    float displacement = distance - jc.rest_len;
+                    float spring_force = jc.stiffness * displacement * 20000.0f;
 
-                    float relative_velocity=((b.vx-a.vx)*dx+(b.vy-a.vy)*dy+(b.vz-a.vz)*dz)/distance;
-                    float damping_force=jc.damping*300.0f*relative_velocity;
-                    float force_limit=fabsf(car.force_clamp);
-                    float force=fmaxf(-force_limit,fminf(spring_force+damping_force,force_limit));
-                    joint_forces[joint_index]=fabsf(force);
-                    valid_force_joints[joint_index]=1;
+                    // carrenderdata::points je Vec3 bez vx/vy/vz, takže damping buď vynechat, nebo vzít z car.points
+                    const point& pa = car.points[jc.p1];
+                    const point& pb = car.points[jc.p2];
+                    float relative_velocity = ((pb.vx - pa.vx) * dx + (pb.vy - pa.vy) * dy + (pb.vz - pa.vz) * dz) / distance;
+                    float damping_force = jc.damping * 300.0f * relative_velocity;
+
+                    float force_limit = fabsf(car.force_clamp);
+                    float force = fmaxf(-force_limit, fminf(spring_force + damping_force, force_limit));
+                    joint_forces[joint_index] = fabsf(force);
+                    valid_force_joints[joint_index] = 1;
                 } else {
+                    float default_length = fmaxf(je.default_rest_len, 0.001f);
+                    float relative_stretch = fabsf(distance - je.default_rest_len) / default_length;
+                    float value = fminf(relative_stretch * 10.0f, 1.0f);
 
-                    float default_length=fmaxf(je.default_rest_len, 0.001f);
-                    float relative_stretch=fabsf(distance-je.default_rest_len)/default_length;
-                    value=fminf(relative_stretch*10.0f, 1.0f);
-
-                    car.point_strain[jc.p1]+=value;
-                    car.point_strain[jc.p2]+=value;
+                    car.point_strain[jc.p1] += value;
+                    car.point_strain[jc.p2] += value;
                     car.point_strain_joint_count[jc.p1]++;
                     car.point_strain_joint_count[jc.p2]++;
                 }
             }
 
-            if (strain_display_force){
-                for (int joint_index=0; joint_index<car.active_joints_count; joint_index++){
-                    if (!valid_force_joints[joint_index]){
-                        continue;
-                    }
-                    const joint_core& j=car.joints_core[joint_index];
-                    float force=joint_forces[joint_index];
-                    car.point_strain[j.p1]+=force;
-                    car.point_strain[j.p2]+=force;
+            if (strain_display_force) {
+                for (int joint_index = 0; joint_index < car.active_joints_count; joint_index++) {
+                    if (!valid_force_joints[joint_index]) continue;
+                    const joint_core& j = rdata.joints_core[joint_index];
+                    float force = joint_forces[joint_index];
+                    car.point_strain[j.p1] += force;
+                    car.point_strain[j.p2] += force;
                     car.point_strain_joint_count[j.p1]++;
                     car.point_strain_joint_count[j.p2]++;
                 }
             }
 
-            float max_point_force=0.0f;
-            for (int point_index=0; point_index<car.points_count; point_index++){
-                unsigned int joint_count=car.point_strain_joint_count[point_index];
-                if (joint_count>0){
-                    car.point_strain[point_index]/=(float)joint_count;
+            float max_point_force = 0.0f;
+            for (int point_index = 0; point_index < car.points_count; point_index++) {
+                unsigned int joint_count = car.point_strain_joint_count[point_index];
+                if (joint_count > 0) {
+                    car.point_strain[point_index] /= (float)joint_count;
                 }
-                if (strain_display_force){
-                    max_point_force=fmaxf(max_point_force, car.point_strain[point_index]);
+                if (strain_display_force) {
+                    max_point_force = fmaxf(max_point_force, car.point_strain[point_index]);
                 }
             }
-            if (strain_display_force && max_point_force>0.0f){
-                for (float& force : car.point_strain){
-                    force/=max_point_force;
+            if (strain_display_force && max_point_force > 0.0f) {
+                for (float& force : car.point_strain) {
+                    force /= max_point_force;
                 }
             }
 
             car.vertex_strain.resize(car.body_vertices_count, 0.0f);
-            for (int vertex_index=0; vertex_index<car.body_vertices_count; vertex_index++){
-                const car_vertex& vertex=car.vertices[vertex_index];
-                car.vertex_strain[vertex_index]=0.0f;
-                float weighted_strain=0.0f;
-                float total_weight=0.0f;
-                auto add_influence=[&](int slot, float weight){
-                    int point_index=vertex.fyz_ref_points[slot];
-                    if (point_index<0 || point_index>=car.points_count){
-                        return;
-                    }
-                    weight=fabsf(weight);
-                    weighted_strain+=car.point_strain[point_index]*weight;
-                    total_weight+=weight;
+            for (int vertex_index = 0; vertex_index < car.body_vertices_count; vertex_index++) {
+                const car_vertex& vertex = car.vertices[vertex_index];
+                car.vertex_strain[vertex_index] = 0.0f;
+                float weighted_strain = 0.0f;
+                float total_weight = 0.0f;
+
+                auto add_influence = [&](int slot, float weight) {
+                    int point_index = vertex.fyz_ref_points[slot];
+                    if (point_index < 0 || point_index >= car.points_count) return;
+                    weight = fabsf(weight);
+                    weighted_strain += car.point_strain[point_index] * weight;
+                    total_weight += weight;
                 };
 
-                if (car.deformation_system==0){
+                if (car.deformation_system == 0) {
                     add_influence(0, 1.0f);
-                } else if (car.deformation_system==4){
+                } else if (car.deformation_system == 4) {
                     add_influence(0, vertex.blend_factor);
-                    add_influence(1, 1.0f-vertex.blend_factor);
+                    add_influence(1, 1.0f - vertex.blend_factor);
                 } else {
                     add_influence(0, vertex.weights[0]);
                     add_influence(1, vertex.weights[1]);
                     add_influence(2, vertex.weights[2]);
-                    if (car.deformation_system==3 && vertex.fyz_ref_points[3]>=0){
+                    if (car.deformation_system == 3 && vertex.fyz_ref_points[3] >= 0) {
                         add_influence(3, vertex.weights[3]);
                     }
                 }
 
-                if (total_weight>0.0f){
-                    car.vertex_strain[vertex_index]=weighted_strain/total_weight;
+                if (total_weight > 0.0f) {
+                    car.vertex_strain[vertex_index] = weighted_strain / total_weight;
                 } else {
-                    int influence_count=car.deformation_system==0 ? 1 :
-                        (car.deformation_system==3 && vertex.fyz_ref_points[3]>=0 ? 4 :
-                        (car.deformation_system==4 ? 2 : 3));
-                    for (int slot=0; slot<influence_count; slot++){
-                        int point_index=vertex.fyz_ref_points[slot];
-                        if (point_index>=0 && point_index<car.points_count){
-                            car.vertex_strain[vertex_index]+=car.point_strain[point_index];
-                            total_weight+=1.0f;
+                    int influence_count = car.deformation_system == 0 ? 1 :
+                        (car.deformation_system == 3 && vertex.fyz_ref_points[3] >= 0 ? 4 :
+                        (car.deformation_system == 4 ? 2 : 3));
+                    for (int slot = 0; slot < influence_count; slot++) {
+                        int point_index = vertex.fyz_ref_points[slot];
+                        if (point_index >= 0 && point_index < car.points_count) {
+                            car.vertex_strain[vertex_index] += car.point_strain[point_index];
+                            total_weight += 1.0f;
                         }
                     }
-                    if (total_weight>0.0f){
-                        car.vertex_strain[vertex_index]/=total_weight;
+                    if (total_weight > 0.0f) {
+                        car.vertex_strain[vertex_index] /= total_weight;
                     }
                 }
             }

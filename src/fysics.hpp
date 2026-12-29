@@ -19,8 +19,8 @@
 #include "global_vars.hpp"
 #include "softsoft.hpp"
 #endif
+// #define time_measure
 
-void calculate_volume_poses(cardata& car);
 void calculate_bounding_sphere(cardata& car);
 void calculate_bounding_aabb(cardata& car);
 float get_joint_damage_score(float L_default, float L_rest);
@@ -62,140 +62,6 @@ void deactivate_joint(cardata& c, int index) {
     c.active_joints_count--;
 }
 using Clock = std::chrono::steady_clock;
-// #define time_measure
-static void simulate_car_range(int begin, int end, float dt) {
-    #ifdef time_measure
-    Clock::duration sum_joints{}, sum_wheels{}, sum_integ{};
-    #endif
-    for (int hovno = begin; hovno < end; hovno++) {
-        cardata& carr = cars[hovno];
-        const float fc = carr.force_clamp;
-        for (int substep=0;substep<collision_skip_rate;substep++){
-            #ifdef time_measure
-            auto t0 = Clock::now();
-            #endif
-            int ji=0;
-            for (; ji < carr.icj_count; ji++) {
-                joint_core &j = carr.joints_core[ji];
-                joint_extra &je = carr.joints_extra[ji];
-                point &a = carr.points[j.p1];
-                point &b = carr.points[j.p2];
-
-                float thresh = j.rest_len * (1.0f - je.elastic_margin);
-
-                float dx = b.x - a.x;
-                float dy = b.y - a.y;
-                float dz = b.z - a.z;
-                float dist_sq = dx * dx + dy * dy + dz * dz;
-                if (dist_sq > thresh * thresh || dist_sq < 1e-12f) continue;
-
-                float dist = sqrtf(dist_sq);
-                float q=1.0f/dist;
-                float nx = dx*q;
-                float ny = dy*q;
-                float nz = dz*q;
-                float x = dist - j.rest_len;
-                float fs = j.stiffness * x;
-
-                float dvx = b.vx - a.vx;
-                float dvy = b.vy - a.vy;
-                float dvz = b.vz - a.vz;
-                float fd = j.damping * (dvx * nx + dvy * ny + dvz * nz);
-                float force = clamp(fs + fd, -fc, fc);
-                // if (fs + fd > force) j.clamped = true; //.clamped no longer exists
-                float fx = force * nx;
-                float fy = force * ny;
-                float fz = force * nz;
-
-                float imp_a = force * a.dt_over_mass; // dt / a.mass
-                float imp_b = force * b.dt_over_mass; // dt / b.mass
-
-                a.vx += nx * imp_a;
-                a.vy += ny * imp_a;
-                a.vz += nz * imp_a;
-                b.vx -= nx * imp_b;
-                b.vy -= ny * imp_b;
-                b.vz -= nz * imp_b;
-
-            }
-            for (; ji < carr.active_joints_count; ji++) {
-                joint_core &j = carr.joints_core[ji];
-                point &a = carr.points[j.p1];
-                point &b = carr.points[j.p2];
-
-                float dx = b.x - a.x;
-                float dy = b.y - a.y;
-                float dz = b.z - a.z;
-                float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-
-                if (dist < 1e-6f) continue;
-
-                float q=1.0f/dist;
-                float nx = dx*q;
-                float ny = dy*q;
-                float nz = dz*q;
-                float x = dist - j.rest_len;
-                float fs = j.stiffness * x;
-
-                float dvx = b.vx - a.vx;
-                float dvy = b.vy - a.vy;
-                float dvz = b.vz - a.vz;
-                float fd = j.damping * (dvx * nx + dvy * ny + dvz * nz);
-                float force = clamp(fs + fd, -fc, fc);
-                // if (fs + fd > force) j.clamped = true; //.clamped no longer exists
-                
-                float imp_a = force * a.dt_over_mass; // dt / a.mass
-                float imp_b = force * b.dt_over_mass; // dt / b.mass
-
-                a.vx += nx * imp_a;
-                a.vy += ny * imp_a;
-                a.vz += nz * imp_a;
-                b.vx -= nx * imp_b;
-                b.vy -= ny * imp_b;
-                b.vz -= nz * imp_b;
-
-            }
-            #ifdef time_measure
-            auto t1 = Clock::now();
-            #endif
-            simulate_wheels(carr, dt);
-            #ifdef time_measure
-            auto t2 = Clock::now();
-            #endif
-
-            for (int i = 0; i < carr.points_count; i++) {
-                point &p = carr.points[i];
-                p.vy -= 9.81f * dt;
-                p.x += p.vx * dt;
-                p.y += p.vy * dt;
-                p.z += p.vz * dt;
-            }
-
-            #ifdef time_measure
-            auto t3 = Clock::now();
-            #endif
-            
-            apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.engine_force, dt);
-            apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], carr.engine_force, dt);
-            #ifdef time_measure
-            sum_joints += (t1 - t0);
-            sum_wheels += (t2 - t1);
-            sum_integ  += (t3 - t2);
-            #endif
-        }
-    }
-
-    #ifdef time_measure
-
-    // až po skončení benchmarku (průměr na 1 průchod smyčky):
-    float num_calls=collision_skip_rate;
-    double avg_joints_us = std::chrono::duration<double, std::micro>(sum_joints).count() / num_calls;
-    double avg_wheels_us = std::chrono::duration<double, std::micro>(sum_wheels).count() / num_calls;
-    double avg_integ_us  = std::chrono::duration<double, std::micro>(sum_integ).count() / num_calls;
-
-    printf("simulate car range: joints: %.3f, integ: %.3f, wheels: %.3f us\n", avg_joints_us,avg_integ_us,avg_wheels_us);
-    #endif
-}
 void calculate_dt_over_mass(){
     float dt=1.0f/(float)(SIMULATION_FREQ);
     for (auto& c:cars){
@@ -444,13 +310,128 @@ void simulate_wheels(cardata& car, float dt) {
         }
     }
 }
-static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int begin, int end, float dt){
+static void simulate_car_range(int begin, int end, float dt) {
     #ifdef time_measure
-    auto t0 = Clock::now();
+    Clock::duration sum_joints_icj{}, sum_joints{}, sum_wheels{}, sum_integ{};
     #endif
-    for (int hovno = begin; hovno < end; ++hovno) {
+    for (int hovno = begin; hovno < end; hovno++) {
         cardata& carr = cars[hovno];
-        calculate_volume_poses(carr);
+        const float fc = carr.force_clamp;
+        for (int substep=0;substep<collision_skip_rate;substep++){
+            #ifdef time_measure
+            auto t0 = Clock::now();
+            #endif
+            // Vytáhneme si data před substep smyčku (nebo na její začátek)
+            const int icj_cnt    = carr.icj_count;
+            const int active_cnt = carr.active_joints_count;
+            const joint_core*  __restrict jc  = carr.joints_core; // pokud je to std::vector; jinak jen carr.joints_core
+            const joint_extra* __restrict je  = carr.joints_extra;
+            point*             __restrict pts = carr.points;
+
+            // 1. ICJ jointy (bez mrtvých proměnných fx, fy, fz a s 1x násobením pro dist)
+            int ji = 0;
+            for (; ji < icj_cnt; ji++) {
+                const joint_core& j  = jc[ji];
+                const joint_extra& jx = je[ji];
+                point& a = pts[j.p1];
+                point& b = pts[j.p2];
+
+                float thresh = j.rest_len * (1.0f - jx.elastic_margin);
+
+                float dx = b.x - a.x;
+                float dy = b.y - a.y;
+                float dz = b.z - a.z;
+                float dist_sq = dx * dx + dy * dy + dz * dz;
+                if (dist_sq > thresh * thresh || dist_sq < 1e-12f) continue;
+
+                float q = 1.0f / sqrtf(dist_sq);
+                float dist = dist_sq * q;
+                float nx = dx * q;
+                float ny = dy * q;
+                float nz = dz * q;
+
+                float fs = j.stiffness * (dist - j.rest_len);
+                float fd = j.damping * ((b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz);
+                float force = clamp(fs + fd, -fc, fc);
+
+                float imp_a = force * a.dt_over_mass;
+                float imp_b = force * b.dt_over_mass;
+
+                a.vx += nx * imp_a;
+                a.vy += ny * imp_a;
+                a.vz += nz * imp_a;
+                b.vx -= nx * imp_b;
+                b.vy -= ny * imp_b;
+                b.vz -= nz * imp_b;
+            }
+            #ifdef time_measure
+            auto t05 = Clock::now();
+            #endif
+            // 2. Normální jointy (bez if větvení)
+            for (; ji < active_cnt; ji++) {
+                const joint_core& j = jc[ji];
+                point& a = pts[j.p1];
+                point& b = pts[j.p2];
+
+                float dx = b.x - a.x;
+                float dy = b.y - a.y;
+                float dz = b.z - a.z;
+                float dist_sq = dx * dx + dy * dy + dz * dz + 1e-12f;
+
+                float q = 1.0f / sqrtf(dist_sq);
+                float dist = dist_sq * q;
+                float nx = dx * q;
+                float ny = dy * q;
+                float nz = dz * q;
+
+                float fs = j.stiffness * (dist - j.rest_len);
+                float fd = j.damping * ((b.vx - a.vx) * nx + (b.vy - a.vy) * ny + (b.vz - a.vz) * nz);
+                float force = clamp(fs + fd, -fc, fc);
+
+                float imp_a = force * a.dt_over_mass;
+                float imp_b = force * b.dt_over_mass;
+
+                a.vx += nx * imp_a;
+                a.vy += ny * imp_a;
+                a.vz += nz * imp_a;
+                b.vx -= nx * imp_b;
+                b.vy -= ny * imp_b;
+                b.vz -= nz * imp_b;
+            }
+            #ifdef time_measure
+            auto t1 = Clock::now();
+            #endif
+            simulate_wheels(carr, dt);
+            #ifdef time_measure
+            auto t2 = Clock::now();
+            #endif
+
+            for (int i = 0; i < carr.points_count; i++) {
+                point &p = carr.points[i];
+                p.vy -= 9.81f * dt;
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.z += p.vz * dt;
+            }
+
+
+            float ef=carr.engine_force;
+            apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], ef, dt);
+            apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], ef, dt);
+            #ifdef time_measure
+            auto t3 = Clock::now();
+            sum_joints_icj += (t05 - t0);
+            sum_joints += (t1 - t05);
+            sum_wheels += (t2 - t1);
+            sum_integ  += (t3 - t2);
+            #endif
+        }
+
+
+
+
+
+
         for (auto& w:carr.wheels){
             if (carr.rucka){
                 w.brakeTorque=20000.0f;
@@ -460,57 +441,50 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
         }
         update_wheel_raycasts(carr,carr.x_shift, carr.z_shift);
         carr.breaking_score = 0.0f;
-        for (int i = 0; i < carr.active_joints_count; i++) {
+        float vp=carr.volant_pos;
+        for (int i = carr.icj_count; i < carr.active_joints_count; i++) { //icj are skipped
             joint_core &jc = carr.joints_core[i];
             joint_extra &je = carr.joints_extra[i];
             point &a = carr.points[jc.p1];
             point &b = carr.points[jc.p2];
             if (carr.steering_type==0){
                 if (je.attribute == 5) {
-                    jc.rest_len = je.default_rest_len - (je.default_rest_len * carr.volant_pos * carr.max_steer);
+                    jc.rest_len = je.default_rest_len - (je.default_rest_len * vp * carr.max_steer);
                 }
                 if (je.attribute == 6) {
-                    jc.rest_len = je.default_rest_len + (je.default_rest_len * carr.volant_pos * carr.max_steer);
+                    jc.rest_len = je.default_rest_len + (je.default_rest_len * vp * carr.max_steer);
                 }
             }
             float dx = b.x - a.x;
             float dy = b.y - a.y;
             float dz = b.z - a.z;
             float dist = sqrtf(dx * dx + dy * dy + dz * dz);
-            if (je.attribute != ATTRIBUTE_ICJ) {
-                if (dist < (jc.rest_len - jc.rest_len * je.elastic_margin) && je.elastic_margin != 1.0f) {
-                    if (je.snap) {
-                        deactivate_joint(carr, i); i--;
-                        continue;
-                    } else {
-                        jc.rest_len = dist + dist * je.elastic_margin;
-                    }
-                } else if (dist > (jc.rest_len + jc.rest_len * je.elastic_margin) && je.elastic_margin != 1.0f) {
-                    if (je.snap) {
-                        deactivate_joint(carr, i);
-                        i--;
-                        continue;
-                    } else {
-                        jc.rest_len = dist - jc.rest_len * je.elastic_margin;
-                    }
-                }
-            } else if (je.attribute == ATTRIBUTE_ICJ && (!(dist < (jc.rest_len - jc.rest_len * je.elastic_margin)))) {
-                continue;
-            }
-            if (je.attribute != ATTRIBUTE_ICJ) {
-                if (dist < (jc.rest_len - jc.rest_len * je.elastic_margin) && je.elastic_margin != 1.0f) {
+            if (dist < (jc.rest_len - jc.rest_len * je.elastic_margin) && je.elastic_margin != 1.0f) {
+                if (je.snap) {
+                    deactivate_joint(carr, i);
+                    i--;
+                    continue;
+                } else {
                     jc.rest_len = dist + dist * je.elastic_margin;
-                } else if (dist > (jc.rest_len + jc.rest_len * je.elastic_margin) && je.elastic_margin != 1.0f) {
+                }
+            } else if (dist > (jc.rest_len + jc.rest_len * je.elastic_margin) && je.elastic_margin != 1.0f) {
+                if (je.snap) {
+                    deactivate_joint(carr, i);
+                    i--;
+                    continue;
+                } else {
                     jc.rest_len = dist - jc.rest_len * je.elastic_margin;
                 }
-                carr.breaking_score += get_joint_damage_score(je.default_rest_len, jc.rest_len);
             }
+            carr.breaking_score += get_joint_damage_score(je.default_rest_len, jc.rest_len);
         }
         if (carr.steering_type==1){
-            apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.steer_speed*carr.volant_pos, dt);
-            apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], -carr.steer_speed*carr.volant_pos, dt);
+            apply_force_dir(carr.points[carr.wheel_LB], carr.points[carr.wheel_LF], carr.steer_speed*vp, dt);
+            apply_force_dir(carr.points[carr.wheel_RB], carr.points[carr.wheel_RF], -carr.steer_speed*vp, dt);
         }
         carr.breaking_score /= (float)std::max(1, carr.active_joints_count);
+
+
         for (int i = 0; i < carr.points_count; i++) {
             point &p = carr.points[i];
             if (p.collide) {
@@ -521,9 +495,11 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
             p.oldy = p.y;
             p.oldz = p.z;
         }
-        for (int i = 0; i < carr.col_faces_count; i++) {
-            face& f = carr.col_faces[i];
-            compute_normal(carr.points[f.vertices[0]], carr.points[f.vertices[1]], carr.points[f.vertices[2]], f.nx, f.ny, f.nz);
+        if (cars.size()!=1){
+            for (int i = 0; i < carr.col_faces_count; i++) {
+                face& f = carr.col_faces[i];
+                compute_normal(carr.points[f.vertices[0]], carr.points[f.vertices[1]], carr.points[f.vertices[2]], f.nx, f.ny, f.nz);
+            }
         }
 
         for (int bx = 0; bx < carr.balls_count; bx++) {
@@ -550,10 +526,17 @@ static void simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(int
 
         calculate_bounding_aabb(carr);
     }
+
     #ifdef time_measure
-    auto t1 = Clock::now();
-    double us = std::chrono::duration<double, std::micro>(t1 - t0).count();
-    printf("simulate car range stuff which...: %.3f us\n", us);
+
+    // až po skončení benchmarku (průměr na 1 průchod smyčky):
+    float num_calls=(end-begin);
+    double avg_joints_icj_us = std::chrono::duration<double, std::micro>(sum_joints_icj).count() / num_calls;
+    double avg_joints_us = std::chrono::duration<double, std::micro>(sum_joints).count() / num_calls;
+    double avg_wheels_us = std::chrono::duration<double, std::micro>(sum_wheels).count() / num_calls;
+    double avg_integ_us  = std::chrono::duration<double, std::micro>(sum_integ).count() / num_calls;
+    double sum=avg_joints_icj_us+avg_joints_us+avg_integ_us+avg_wheels_us;
+    printf("simulate car range:\n\ticj: %.1f\n\tjoints %.1f\n\tinteg: %.1f\n\twheels: %.1f us\n\tSUM: %.1f\n", avg_joints_icj_us,avg_joints_us,avg_integ_us,avg_wheels_us,sum);
     #endif
 }
 static void ensure_physics_workers(int worker_count) {
@@ -1085,34 +1068,6 @@ void calculate_OBB_collisions(point& p, float dt, float x_shift, float z_shift) 
     p.y = hit.surfPoint.y;
     p.z = hit.surfPoint.z;
 }
-void calculate_volume_poses(cardata& car){
-    for (int i = 0; i < car.volumes_count; i++) {
-        // log("another volume");
-        Vec3 sum = {0.0f, 0.0f, 0.0f};
-        int total_points = 0;
-
-        for (int j = 0; j < car.col_faces_count; j++) {
-            face& f = car.col_faces[j];
-            if (f.group != i) continue;
-
-            // Pro každý face vezmeme jeho 3 vrcholy
-            for (int k = 0; k < 3; k++) {
-                point& p = car.points[f.vertices[k]];
-                sum.x += p.x;
-                sum.y += p.y;
-                sum.z += p.z;
-                total_points++;
-            }
-        }
-
-        // Pokud jsme našli nějaké body, vypočítáme průměr (těžiště objemu)
-        if (total_points > 0) {
-            car.volume_poses[i].x = sum.x / (float)total_points;
-            car.volume_poses[i].y = sum.y / (float)total_points;
-            car.volume_poses[i].z = sum.z / (float)total_points;
-        }
-    }
-}
 void calculate_bounding_sphere(cardata& car) {
     float max_dist = 0;
     for (int i = 0; i < car.points_count; i++) {
@@ -1195,40 +1150,145 @@ inline void process_shift(cardata& car){
         
     }
 }
-void step_simulation(float dt, bool only_one_step=false) {
-    static flotel debt=0.0f;
-    dt+=debt;
-    simulation_steps=(int)((dt/(1.0f/SIMULATION_FREQ))*0.95f);
-    step_dt=1.0f/(float)(SIMULATION_FREQ);
-    if (shall_load_car){
-        step_dt/=2.0f;
-        shall_load_car=false;
-    }
-    cars_collided_faces.clear();
-    for (int hovno=0;hovno<cars.size();hovno++){
-        cars_collided_faces.push_back({});
+void step_simulation() {
+    auto next_tick = Clock::now();
+    static int steps_since_last_passed = 0;
+    auto perf_window_start = Clock::now();
+    double perf_target_sec = 0.0;
+    while (true){
+        step_dt=1.0f/(float)(SIMULATION_FREQ);
 
-        cars[hovno].oldx=cars[hovno].pos_x;
-        cars[hovno].oldy=cars[hovno].pos_y;
-        cars[hovno].oldz=cars[hovno].pos_z;
-    }
-    simulation_steps/=collision_skip_rate;
-    if (only_one_step){
-        simulation_steps=1;
-    } else {
-        debt=dt-(flotel)(simulation_steps*collision_skip_rate)*step_dt;
-    }
-    if (simulation_steps==0){return;}
-    if (debug.enable_motion_amp){ //is ran here to ensure it running only when fysics steps are being made
-        for (int meh = 0; meh < (int)cars.size(); meh++) {
-            for (int i=0;i<MAX_PARTS;i++){
-                cars[meh].debug_last_poses[i].x=cars[meh].points[i].x;
-                cars[meh].debug_last_poses[i].y=cars[meh].points[i].y;
-                cars[meh].debug_last_poses[i].z=cars[meh].points[i].z;
+
+
+
+        if (carb.pause_requested.load()) {
+            carb.fyz_paused.store(true);
+            while (carb.pause_requested.load()) {
+                SDL_Delay(20);
+            }
+            carb.fyz_paused.store(false);
+            next_tick = Clock::now();
+            perf_window_start = next_tick; // <--- reset okna po pauze, ať pauza nespadne do lagu
+            perf_target_sec = 0.0;         // <---
+        }
+
+        // 2. Spočítáme délku jednoho reálného kroku s ohledem na slomo
+        float slowness = std::max(0.1f, carb.slomo_slowness.load());
+        double real_step_sec = (double)(step_dt * collision_skip_rate) * (double)slowness;
+        auto step_dur = std::chrono::duration_cast<Clock::duration>(
+            std::chrono::duration<double>(real_step_sec)
+        );
+
+        auto now = Clock::now();
+
+        // 3. Pokud jsme napřed (jsme rychlejší než real-time), počkáme
+        if (now < next_tick) {
+            auto wait_time = next_tick - now;
+            if (wait_time > std::chrono::milliseconds(2)) {
+                std::this_thread::sleep_for(wait_time - std::chrono::milliseconds(1));
+            } else {
+                std::this_thread::yield();
+            }
+            continue;
+        }
+
+        // 4. Ochrana proti spirále smrti: max 5 kroků na dohnání
+        auto max_lag = step_dur * 5;
+        if (now - next_tick > max_lag) {
+            next_tick = now - max_lag;
+        }
+        next_tick += step_dur;
+
+        // 5. Měření, jestli fyzika stíhá (nezávislé na slomo) <---
+        perf_target_sec += real_step_sec;
+        double perf_wall_sec = std::chrono::duration<double>(now - perf_window_start).count();
+        if (perf_wall_sec >=3.0f) {
+            float factor = (float)(perf_target_sec / perf_wall_sec);
+            if (factor > 1.0f) factor = 1.0f; // ořez drobných výkyvů při dobíhání
+            carb.nestiham_factor.store(factor);
+            perf_window_start = now;
+            perf_target_sec = 0.0;
+        }
+
+
+
+
+        static int steps_since_last_passed=0;
+        steps_since_last_passed++;
+        if (!(carb.has_new_data.load())){
+            //pass data to buffer
+            int ind=carb.fysics_idx;
+            for (int hovno=0;hovno<cars.size();hovno++){
+                cardata& carr=cars[hovno];
+                carr.pos_x = 0.0f;
+                carr.pos_y = 0.0f;
+                carr.pos_z = 0.0f;
+                for (int i = 0; i < carr.points_count; i++) {
+                    point &p = carr.points[i];
+                    carr.pos_x += p.x;
+                    carr.pos_y += p.y;
+                    carr.pos_z += p.z;
+                    carb.cars[ind][hovno].points[i].x=p.x;
+                    carb.cars[ind][hovno].points[i].y=p.y;
+                    carb.cars[ind][hovno].points[i].z=p.z;
+                }
+                if (debug.debug_enabled.load()){
+                    for (int i=0;i<carr.joints_count;i++){
+                        carb.cars[ind][hovno].joints_core[i]=carr.joints_core[i];
+                        carb.cars[ind][hovno].joints_extra[i]=carr.joints_extra[i];
+                    }
+                }
+                carr.pos_x /= (float)std::max(1, carr.points_count);
+                carr.pos_y /= (float)std::max(1, carr.points_count);
+                carr.pos_z /= (float)std::max(1, carr.points_count);
+                float dx = carr.pos_x - carr.oldx;
+                float dy = carr.pos_y - carr.oldy;
+                float dz = carr.pos_z - carr.oldz;
+                float distance = sqrtf(dx*dx + dy*dy + dz*dz);
+                carr.velocity = (distance / (step_dt*collision_skip_rate)) * 3.6f/(float)steps_since_last_passed;
+                carb.cars[ind][hovno].velocity=carr.velocity;
+                carb.cars[ind][hovno].pos_x=carr.pos_x;
+                carb.cars[ind][hovno].pos_y=carr.pos_y;
+                carb.cars[ind][hovno].pos_z=carr.pos_z;
+                carb.cars[ind][hovno].breaking_score=carr.breaking_score;
+                carr.oldx=carr.pos_x;
+                carr.oldy=carr.pos_y;
+                carr.oldz=carr.pos_z;
+            }
+            carb.fysics_idx=carb.ready_idx.load();
+            carb.ready_idx.store(ind);
+            carb.has_new_data.store(true);
+            steps_since_last_passed=0;
+
+
+            if (driving_car >= 0 && driving_car < cars.size()) {
+                cars[driving_car].volant_pos = player_input.volant_pos.load();
+                cars[driving_car].engine_force = player_input.engine_force.load();
+                cars[driving_car].rucka = player_input.rucka.load();
+            }
+            if (cars.size() >= 2) {
+                int p2_idx = (driving_car == 1) ? 0 : 1;
+                cars[p2_idx].volant_pos = player2_input.volant_pos.load();
+                cars[p2_idx].engine_force = player2_input.engine_force.load();
+                cars[p2_idx].rucka = player2_input.rucka.load();
             }
         }
-    }
-    for (l=0;l<simulation_steps;l++){
+
+
+
+
+
+
+
+        if (debug.enable_motion_amp){ //is ran here to ensure it running only when fysics steps are being made
+            for (int meh = 0; meh < (int)cars.size(); meh++) {
+                for (int i=0;i<MAX_PARTS;i++){
+                    cars[meh].debug_last_poses[i].x=cars[meh].points[i].x;
+                    cars[meh].debug_last_poses[i].y=cars[meh].points[i].y;
+                    cars[meh].debug_last_poses[i].z=cars[meh].points[i].z;
+                }
+            }
+        }
         if ((int)cars.size() >= 3) {
             int worker_count = std::min((int)cars.size(), max_simulation_threads);
             if (worker_count <= 1) {
@@ -1251,9 +1311,9 @@ void step_simulation(float dt, bool only_one_step=false) {
             }
             calculate_ballz_collisions(c);
         }
-        simulate_car_range_stuff_which_doesnt_need_to_be_ran_every_frame(0, (int)cars.size(), step_dt);
         for (int cc = 0; cc < (int)cars.size(); ++cc) {
             for (int c = 0; c < (int)cars.size(); ++c) {
+                if (c==cc){continue;}
                 cardata& carr = cars[c];
 
 
@@ -1267,39 +1327,23 @@ void step_simulation(float dt, bool only_one_step=false) {
                     carrr.bounds_max_z + collision_margin < carr.bounds_min_z) {
                     continue;
                 }
-
-                
+                #ifdef time_measure
+                auto t0 = Clock::now();
+                #endif
                 for (int p_idx = 0; p_idx < carr.points_count; ++p_idx) {
                     point& p = carr.points[p_idx];
                     if (p.collide) {
                         calculate_softsoft_collisions(p, c, cc, step_dt);
                     }
                 }
+                #ifdef time_measure
+                auto t1 = Clock::now();
+                double ms = std::chrono::duration<double, std::milli>(t1 - t0).count();
+                printf("softsoft: %.3f ms\n", ms);
+                #endif
             }
         }
     }
-    for (int hovno=0;hovno<cars.size();hovno++){
-        cardata& carr=cars[hovno];
-        carr.pos_x = 0.0f;
-        carr.pos_y = 0.0f;
-        carr.pos_z = 0.0f;
-        for (int i = 0; i < carr.points_count; i++) {
-            point &p = carr.points[i];
-            carr.pos_x += p.x;
-            carr.pos_y += p.y;
-            carr.pos_z += p.z;
-        }
-        carr.pos_x /= (float)std::max(1, carr.points_count);
-        carr.pos_y /= (float)std::max(1, carr.points_count);
-        carr.pos_z /= (float)std::max(1, carr.points_count);
-
-        float dx = carr.pos_x - carr.oldx;
-        float dy = carr.pos_y - carr.oldy;
-        float dz = carr.pos_z - carr.oldz;
-        float distance = sqrtf(dx*dx + dy*dy + dz*dz);
-        carr.velocity = (distance / (step_dt*simulation_steps*collision_skip_rate)) * 3.6f;
-    }
-
 }
 void update_collision_box(collision_box& b) {
     // 1. Střed a poloviční rozměry (jen pokud nebyly zadané přímo)

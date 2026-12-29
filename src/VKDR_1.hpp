@@ -667,11 +667,7 @@ inline void VKDR1_render()
                     sprintf(text,"i=%d", i);
                     log(text);
                     face &f = cars[meh].col_faces[i];
-                    if (std::find(cars_collided_faces[meh].begin(), cars_collided_faces[meh].end(), i) != cars_collided_faces[meh].end()){
-                        glColor3f(0.8f, 0.2f, 0.2f);
-                    } else {
-                        glColor3f(0.2f, 0.8f, 0.2f);
-                    }
+                    glColor3f(0.2f, 0.8f, 0.2f);
                     // Nastavíme normálu jednou pro celou plochu
                     glNormal3f(0.0f, 1.0f, 0.0f);
 
@@ -683,14 +679,6 @@ inline void VKDR1_render()
                 }
             }
             glEnd();
-            // and we will also draw the volume poses
-            glEnable(GL_LIGHTING);
-            glColor3f(0.1f,0.2f,1.0f);
-            for (int meh=0;meh<cars.size();meh++){
-                for (int prd=0;prd<cars[meh].volumes_count;prd++){
-                    __vkdr1_debug_draw_sphere(0.07f, 16,16,cars[meh].volume_poses[prd]);
-                }
-            }
             glDisable(GL_LIGHTING);
         }
         if (debug.mode==4){

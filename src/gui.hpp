@@ -816,7 +816,7 @@ void display_settings(){
     display_check_box(itemx, itemy, t_antiastropic_filtering, "Antiastropic filtering");
     display_check_box(itemx, itemy, t_fullscreen, "Fullscreen");
     display_check_box(itemx, itemy, t_highdpi, "High DPI");
-    display_slider_int(itemx, itemy, t_shader_level, 0, 1, "Shader level");
+    display_slider_int(itemx, itemy, t_shader_level, 0, 2, "Shader level");
     display_slider_int(itemx, itemy, t_renderer, 0, 1, "Renderer");
     display_slider_int(itemx, itemy, t_tex_pres, 1, 20, "Texture precision");
     display_slider_int(itemx, itemy, t_hud_render_interval, 1, 1000, "HUD render interval");
@@ -837,7 +837,6 @@ void display_settings(){
     // --- PRAVÝ SLOUPEC ---
     itemx = 405;
     itemy = 100;
-    display_slider_float(itemx, itemy, t_min_fps, 1.0f, 120.0f, "Min FPS for real time");
     display_slider_float(itemx, itemy, t_render_distance, 1.0f, 100000.0f, "Render Distance (M)", 2.0f);
     display_slider_float(itemx, itemy, t_slomo_slowness, 1.5f, 100.0f, "Slomo Factor", 1.5f);
     display_slider_float(itemx, itemy, t_light_ambient, 0.0f, 1.0f, "Ambient Light");
@@ -952,7 +951,7 @@ bool render_hud(){
     if (menu_type==0){
         hud_render_interval=default_hud_render_interval;
     } else {
-        hud_render_interval=10;
+        hud_render_interval=5;
     }
     if ((SDL_GetTicks64()-last_hud_render_time>=hud_render_interval) || force_hud_render){
         last_hud_render_time=SDL_GetTicks64();
@@ -968,13 +967,12 @@ bool render_hud(){
             snprintf(
                 hud_text,
                 sizeof(hud_text),
-                "Vrakodes 1.0\nRenderer: %s, %s\nOpenGL version: %s\n \nFPS: %.1f\nChecked boxes: %d\nSimulation steps: %d\nStep dt: %f\nActive cars: %d\nDriving car: %d\nJoints count: %d\nPoints count: %d\nDebug mode: %d\nChunks loaded: %d, Max: %d\nClosest roadpoint index: %d, dist %f\nPos: %.2f, %.2f, %.2f\nCar pos: %.2f, %.2f, %.2f\nCar rot: %.2f, %.2f, %.2f\nRot: %.2f, %.2f\nEngine f: %.1f\n \nSpeed: %.1fKM/H\nMach: %.4f\nDamage: %.4f\nTime: %.2f\n \n%s",
+                "Vrakodes 1.0\nRenderer: %s, %s\nOpenGL version: %s\n \nFPS: %.1f\nChecked boxes: %d\nStep dt: %f\nActive cars: %d\nDriving car: %d\nJoints count: %d\nPoints count: %d\nDebug mode: %d\nChunks loaded: %d, Max: %d\nClosest roadpoint index: %d, dist %f\nPos: %.2f, %.2f, %.2f\nCar pos: %.2f, %.2f, %.2f\nRot: %.2f, %.2f\nEngine f: %.1f\n \nSpeed: %.1fKM/H\nMach: %.4f\nDamage: %.4f\nTime: %.2f\n \n%s",
                 info_vkdr,
                 info_renderer,
                 info_glversion,
                 fps,
                 checked_collision_boxes,
-                simulation_steps,
                 step_dt,
                 cars.size(),
                 driving_car,
@@ -988,18 +986,15 @@ bool render_hud(){
                 x_pos,
                 y_pos,
                 z_pos,
-                cars[driving_car].pos_x+cars[driving_car].x_shift,
-                cars[driving_car].pos_y,
-                cars[driving_car].pos_z+cars[driving_car].z_shift,
-                cars[driving_car].rot_x*RAD_DEG,
-                cars[driving_car].rot_y*RAD_DEG,
-                cars[driving_car].rot_z*RAD_DEG,
+                carb.cars[carb.render_idx][driving_car].pos_x,
+                carb.cars[carb.render_idx][driving_car].pos_y,
+                carb.cars[carb.render_idx][driving_car].pos_z,
                 x_rot,
                 y_rot,
-                engine_force,
-                cars[driving_car].velocity,
-                cars[driving_car].velocity/1200.0f,
-                cars[driving_car].breaking_score,
+                player_input.engine_force.load(),
+                carb.cars[carb.render_idx][driving_car].velocity,
+                carb.cars[carb.render_idx][driving_car].velocity/1200.0f,
+                carb.cars[carb.render_idx][driving_car].breaking_score,
                 game_time,
                 warning_text
             );
@@ -1018,7 +1013,7 @@ bool render_hud(){
             }
             SDL_FreeSurface(textSurface);
             drawProcessPie(70,550,100,process_times,process_names,PROCESS_COUNT,font1);
-            drawProcessPie(190,550,100,render_process_times,render_process_names,RENDER_PROCESS_COUNT,font1);
+            // drawProcessPie(190,550,100,render_process_times,render_process_names,RENDER_PROCESS_COUNT,font1);
         }
         if (menu_type==3){
             if (title){
@@ -1083,10 +1078,19 @@ bool render_hud(){
             SDL_FreeSurface(texturface);
         }
         if (hud_stuff_render_mode!=0 && menu_type==MENU_TYPE_NONE){
-            std::string text=std::to_string((int)(cars[driving_car].velocity))+" km/h";
+            std::string text=std::to_string((int)(carb.cars[carb.render_idx][driving_car].velocity))+" km/h";
             SDL_Surface* texturface=render_text_with_shadow_surface(font, text.c_str(), {255,255,255,255}, {0,0,0,255}, 2);
             if (texturface) {
                 SDL_Rect textPos = { gpx(350), gpx(560), gpx(100), gpx(30) }; // Pozice textu na HUDu (v pixelech)
+                SDL_BlitScaled(texturface, NULL, hud_surf, &textPos);
+            }
+            SDL_FreeSurface(texturface);
+        }
+        if (!paused && menu_type==MENU_TYPE_NONE && carb.nestiham_factor.load()<0.95f){
+            std::string text="Simulation isnt able to run in real-time, running at "+std::to_string((int)(carb.nestiham_factor.load()*100.0f))+"%.";
+            SDL_Surface* texturface=render_text_with_shadow_surface(font, text.c_str(), {255,255,255,255}, {0,0,0,255}, 2);
+            if (texturface) {
+                SDL_Rect textPos = { gpx(10), gpx(530), gpx(400), gpx(30) }; // Pozice textu na HUDu (v pixelech)
                 SDL_BlitScaled(texturface, NULL, hud_surf, &textPos);
             }
             SDL_FreeSurface(texturface);
@@ -1636,6 +1640,9 @@ void render_imgui(){
                     }
                     // calculate_car_deformation();
 				    create_car_buffers();
+                    for (int i = 0; i < 3; i++){
+						carb.cars[i].resize(cars.size());
+					}
                 }
                 ImGui::EndMenu();
             }
@@ -1696,6 +1703,35 @@ void render_imgui(){
                     ImGui::EndMenu();
                 }
                 ImGui::EndMenu();
+            }
+            if (ImGui::Button("Duplicate vehicle and move to camera pos")) {
+                if (driving_car >= 0 && driving_car < static_cast<int>(cars.size())) {
+                    const size_t src = static_cast<size_t>(driving_car);
+                    cars.reserve(cars.size() + static_cast<size_t>(1));
+
+                    cars.push_back(cars[src]); // kopie jde rovnou na heap, ne na stack
+                    cardata& new_car = cars.back();
+                    Vec3 delta={
+                        x_pos-new_car.pos_x,
+                        y_pos-new_car.pos_y,
+                        z_pos-new_car.pos_z
+                    };
+                    for (int j = 0; j < new_car.points_count; j++) {
+                        point& p=new_car.points[j];
+                        p.x+=delta.x;
+                        p.y+=delta.y;
+                        p.z+=delta.z;
+                    }
+                    new_car.vao = 0;
+                    new_car.vbo = 0;
+                }
+                // calculate_car_deformation();
+                create_car_buffers();
+                for (int i = 0; i < 3; i++){
+                    carb.cars[i].resize(cars.size());
+                }
+
+
             }
             // if (ImGui::BeginMenu("Accelerate vehicle...")){
             //     ImGui::EndMenu();
@@ -1797,19 +1833,6 @@ void render_imgui(){
             }
             ImGui::EndMenu();
         }
-        static bool show_step_simulation_benchmark=false;
-        static int num_of_steps=false;
-        static uint64_t time=0;
-        static bool show_result_window=false;
-        // static bool reset_to_orig=false;
-        if (ImGui::BeginMenu("Benchmark")) {
-            if (ImGui::BeginMenu("Fysics")) {
-                if (ImGui::MenuItem("Run step_simulation() benchmark...")){show_step_simulation_benchmark=true;}
-                ImGui::EndMenu();
-            }
-            
-            ImGui::EndMenu();
-        }
         if (ImGui::BeginMenu("Effects")){
             ImGui::Checkbox("Effects", &post_process_fx.show_fx);
             if (post_process_fx.show_fx){
@@ -1839,33 +1862,6 @@ void render_imgui(){
                 }
             }
             ImGui::EndMenu();
-        }
-        if (show_step_simulation_benchmark){
-            ImGui::Begin("step_simulation() benchmark");
-            ImGui::InputInt("Number of steps", &num_of_steps);
-            // ImGui::Checkbox("Reset to original state after", &reset_to_orig);
-            if (ImGui::Button("Start")){
-                uint64_t start_time=SDL_GetTicks64();
-                show_step_simulation_benchmark=false;
-                step_simulation(1.0f/SIMULATION_FREQ*(float)(num_of_steps), false);
-                time=SDL_GetTicks64()-start_time;
-                show_result_window=true;
-            }
-            ImGui::SameLine();
-            if (ImGui::Button("Cancel")){
-                show_step_simulation_benchmark=false;
-            }
-            ImGui::End();
-        }
-        if (show_result_window){
-            ImGui::Begin("Test results");
-            ImGui::Text("Steps simulated: %d", num_of_steps);
-            ImGui::Text("Elapsed time (s): %f", ((float)time)/1000.0f);
-            ImGui::Text("Steps/s: %f", ((float)num_of_steps)/(((float)time)/1000.0f));
-            if (ImGui::Button("Close")){
-                show_result_window=false;
-            }
-            ImGui::End();
         }
         if (ImGui::MenuItem("Konec")) {}
 

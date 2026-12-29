@@ -45,7 +45,7 @@
 #define DEBUG_JOINT_FORCE 7
 #define DEBUG_JOINT_FORCE_PER_STIFFNESS 8
 #define DEBUG_MODES 9
-#define MAX_VEHICLES 100
+#define MAX_VEHICLES 1000
 #define MENU_ANIMATION_SPEED 5000
 #define MAX_ICONS 7
 #define BLUR_SPEED 3.0f
@@ -71,7 +71,7 @@
 #define ATTRIBUTE_UP 7
 #define ATTRIBUTE_ICJ 8
 #define ATTRIBUTE_CJ 9
-#define VERSION_TEXT "Version 1.3 alpha"
+#define VERSION_TEXT "Version 1.4 alpha"
 #define DEBUG_COLOR 0
 #define DEBUG_SPHERE 1
 #define DEBUG_CYLINDER 2

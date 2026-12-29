@@ -2,17 +2,17 @@
 void change_driving_car_vars();
 void quit(int code);
 int handle_key(SDL_Keysym keysym, SDL_Window* screen);
-int process_events(SDL_Window* screen);
+int process_events(SDL_Window* screen, bool enable_pause=true);
 void audio_update();
 void render();
 bool render_hud();
-void step_simulation(float, bool);
+void step_simulation();
 void gen_heightmap();
 void gen_map_other();
 void load_textures();
 void init_collision_boxes();
 void update_car_mesh();
-void calculate_car_deformation();
+void calculate_car_deformation(cardata& car);
 void recalculate_normals();
 void load_car(cardata& car);
 void load_car_mesh(cardata& car);
@@ -40,6 +40,7 @@ void find_closest_roadpoint();
 inline OBBHit query_OBB_collision(float px, float py, float pz, float x_shift, float z_shift);
 void simulate_wheels(cardata& car, float dt);
 inline int get_wrapped_chunk_idx(float pos, float chunk_size, int map_chunks_size);
+inline void setPause(bool pause);
 
 // LOADING.cpp
 void load_car(cardata& car);

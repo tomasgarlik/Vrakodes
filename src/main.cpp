@@ -48,7 +48,7 @@ void fps_update(void)
     Uint32 now = SDL_GetTicks();
     fps_frames++;
 
-    if (now - fps_last_time >= 500) { // update 2× za sekundu
+    if (now - fps_last_time >= 200) { // update 2× za sekundu
         fps = fps_frames * 1000.0f / (now - fps_last_time);
         fps_frames = 0;
         fps_last_time = now;
@@ -280,11 +280,20 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 	SDL_DestroyRenderer(rendere);
 	SDL_DestroyTexture(texture);
 	SDL_DestroyWindow(splashscreen);
-	printf("starting main loop\n");
 	x_pos=30;
 	z_pos=30;
 	y_pos=5;
+	for (int i = 0; i < 3; i++) {
+		carb.cars[i].resize(cars.size());
+	}
+	printf("fyz thread\n");
+	fysics_thread = std::thread(step_simulation);
+	printf("pausing for start\n");
+	setPause(true);
+	printf("raisewindow\n");
 	SDL_RaiseWindow(window);
+	pause_zaloha=false;
+	printf("starting main loop\n");
     while (running) {
         timestart = SDL_GetTicks64();
 		uint64_t last_t=timestart;
@@ -304,6 +313,12 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 		process_times[0] = SDL_GetTicks64() - last_t;
 		last_t = SDL_GetTicks64();
 		log("update car mesh");
+		if (carb.has_new_data){
+			int idx=carb.render_idx;
+			carb.render_idx=carb.ready_idx.load();
+			carb.ready_idx.store(idx);
+			carb.has_new_data.store(false);
+		}
 		update_car_mesh();
 		log("recalculate normals");
 		recalculate_normals();
@@ -313,6 +328,7 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 		if (render_hud()){
 			printf("reloading game stuff\n");
 			if (generate_map){
+				setPause(true);
 				progress_bar(0.0f, "Generating map...");
 				mapgen=true;
 				tree_pos_cache.clear();
@@ -385,15 +401,21 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				}
 				last_x_pos=1000000.0f;
 				last_z_pos=1000000.0f;
+				setPause(false);
+				pause_zaloha=false;
 			}
 			if (shall_load_car){
 				// shall_load_car=false;
+				setPause(true);
 				if (permission_to_add_car){
 					printf("adding car");
 					permission_to_add_car=false;
 					driving_car=cars.size();
 					// cars.push_back({});
 					cars.emplace_back();
+					for (int i = 0; i < 3; i++){
+						carb.cars[i].resize(cars.size());
+					}
 				}
 				printf("copying car name (car_names.size() returns %d)\n", car_names.size());
 				int global_idx = (current_category_index == -1) 
@@ -414,7 +436,7 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				progress_bar(0.2f, "Loading car...");
 				load_car_mesh(cars[driving_car]);
 				progress_bar(0.3f, "Loading car...");
-				calculate_car_deformation();
+				calculate_car_deformation(cars[driving_car]);
 				progress_bar(0.4f, "Loading car...");
 				init_vehicle(cars[driving_car], z_pos,x_pos,y_pos);
 				bool spawned=false;
@@ -472,17 +494,17 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				audio_switch_to_sound1();
 				progress_bar(0.9f, "Loading car...");
 				audio_start_loop();
+				setPause(pause_zaloha);
 			}
 			game_start=(float)SDL_GetTicks64()/1000.0f;
 			printf("starting game\n");
 			pause_zaloha=paused;
-			// paused=false;
 		}
 		log("render hud done, setting camera view");
 		z_rot=0.0f;
 		if (in_car_mode!=0){
 			if (in_car_mode==1){
-				float target_x_rot = -get_car_rotation_y(cars[driving_car]) * RAD_DEG - 270.0f;
+				float target_x_rot = -get_car_rotation_y(cars[driving_car], driving_car) * RAD_DEG - 270.0f;
 				float rot_smoothness = 2.0f/fps;
 				float max_sync_limit = 30.0f; // Maximální povolený rozdíl ve stupních
 				float diff = target_x_rot - smooth_x_rot;
@@ -493,9 +515,9 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				smooth_x_rot += diff * rot_smoothness;
 				x_rot = smooth_x_rot; // Tady to přepíšeme, aby zbytek tvého kódu fungoval
 				y_rot = -10.0f;       // To máš zafixované pro sklon
-				z_pos = cars[driving_car].pos_z + (sin(-x_rot / RAD_DEG) * -cars[driving_car].v3rd.x);
-				x_pos = cars[driving_car].pos_x - (cos(x_rot / RAD_DEG) * -cars[driving_car].v3rd.x);
-				y_pos = cars[driving_car].pos_y + cars[driving_car].v3rd.y;
+				z_pos = carb.cars[carb.render_idx][driving_car].pos_z + (sin(-x_rot / RAD_DEG) * -cars[driving_car].v3rd.x);
+				x_pos = carb.cars[carb.render_idx][driving_car].pos_x - (cos(x_rot / RAD_DEG) * -cars[driving_car].v3rd.x);
+				y_pos = carb.cars[carb.render_idx][driving_car].pos_y + cars[driving_car].v3rd.y;
 
 
 				if (y_pos<get_heightmap_height(x_pos,z_pos)+0.2f){
@@ -503,7 +525,7 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 				}
 			} else if (in_car_mode==2){
 				update_first_person_camera(
-					cars[driving_car], fps,
+					fps,
 					smooth_fwd, smooth_up,
 					x_rot, y_rot, z_rot,
 					x_pos, y_pos, z_pos
@@ -595,20 +617,25 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 		last_t = SDL_GetTicks64();
 		//draw_hud(data_on_screen);
 		log("simulation");
-		if (!paused && menu_type==0){
-			if (slomo){
-				step_simulation((1.0f/fps)/slomo_slowness);
-			} else {
-				if (fps>=MIN_REALTIME_FPS){
-					step_simulation(1.0f/fps);
-					snprintf(warning_text, sizeof(warning_text), "Simulation running in real-time.");
-				} else {
-					step_simulation(0.05);
-					snprintf(warning_text, sizeof(warning_text), "! Your FPS is to low to run the simulation in real time !\nThe minimum FPS to run in real time is %d.", MIN_REALTIME_FPS);
-				}
-			}
-		} else if (nextframe && menu_type==0){
-			step_simulation(1.0f/SIMULATION_FREQ*collision_skip_rate);
+		// if (!paused && menu_type==0){
+		// 	if (slomo){
+		// 		step_simulation((1.0f/fps)/slomo_slowness);
+		// 	} else {
+		// 		if (fps>=MIN_REALTIME_FPS){
+		// 			step_simulation(1.0f/fps);
+		// 			snprintf(warning_text, sizeof(warning_text), "Simulation running in real-time.");
+		// 		} else {
+		// 			step_simulation(0.05);
+		// 			snprintf(warning_text, sizeof(warning_text), "! Your FPS is to low to run the simulation in real time !\nThe minimum FPS to run in real time is %d.", MIN_REALTIME_FPS);
+		// 		}
+		// 	}
+		// } else if (nextframe && menu_type==0){
+		// 	step_simulation(1.0f/SIMULATION_FREQ*collision_skip_rate);
+		// }
+		if (slomo){
+			carb.slomo_slowness.store(slomo_slowness);
+		} else {
+			carb.slomo_slowness.store(1.0f);
 		}
 		process_times[5] = SDL_GetTicks64() - last_t;
 		last_t = SDL_GetTicks64();

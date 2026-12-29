@@ -52,16 +52,15 @@ void calculate_car_deformation_4(cardata& car) {
         vv->weights[5] = pos.z - p2.z;
     }
 }
-void update_car_mesh_4(cardata& car) {
+void update_car_mesh_4(cardata& car, const carrenderdata& rdata) {
     for (int i = 0; i < car.body_vertices_count; i++) {
         car_vertex& vv = car.vertices[i];
-        point& p1 = car.points[vv.fyz_ref_points[0]];
-        point& p2 = car.points[vv.fyz_ref_points[1]];
+        const Vec3& p1 = rdata.points[vv.fyz_ref_points[0]];
+        const Vec3& p2 = rdata.points[vv.fyz_ref_points[1]];
 
         float w1 = vv.blend_factor;
         float w2 = 1.0f - w1;
 
-        // Blend the two influenced positions
         float target_x1 = p1.x + vv.weights[0];
         float target_y1 = p1.y + vv.weights[1];
         float target_z1 = p1.z + vv.weights[2];

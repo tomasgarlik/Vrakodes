@@ -150,30 +150,27 @@ void calculate_car_deformation_3(cardata& car) {
         }
     }
 }
-void update_car_mesh_3(cardata& car) {
+void update_car_mesh_3(cardata& car, const carrenderdata& rdata) {
     log("update car mesh 3");
     for (int i = 0; i < car.body_vertices_count; i++) {
-        // printf("i=%d/%d\n", i, car.vertices_count);
         car_vertex& vv = car.vertices[i];
-        if (vv.fyz_ref_points[3]==-1){
-            point& p0 = car.points[ vv.fyz_ref_points[0] ];
-            point& p1 = car.points[ vv.fyz_ref_points[1] ];
-            point& p2 = car.points[ vv.fyz_ref_points[2] ];
+        if (vv.fyz_ref_points[3] == -1) {
+            const Vec3& p0 = rdata.points[vv.fyz_ref_points[0]];
+            const Vec3& p1 = rdata.points[vv.fyz_ref_points[1]];
+            const Vec3& p2 = rdata.points[vv.fyz_ref_points[2]];
 
             vv.x = p0.x * vv.weights[0] + p1.x * vv.weights[1] + p2.x * vv.weights[2];
             vv.y = p0.y * vv.weights[0] + p1.y * vv.weights[1] + p2.y * vv.weights[2];
             vv.z = p0.z * vv.weights[0] + p1.z * vv.weights[1] + p2.z * vv.weights[2];
         } else {
-            point& p0 = car.points[ vv.fyz_ref_points[0] ];
-            point& p1 = car.points[ vv.fyz_ref_points[1] ];
-            point& p2 = car.points[ vv.fyz_ref_points[2] ];
-            point& p3 = car.points[ vv.fyz_ref_points[3] ];
+            const Vec3& p0 = rdata.points[vv.fyz_ref_points[0]];
+            const Vec3& p1 = rdata.points[vv.fyz_ref_points[1]];
+            const Vec3& p2 = rdata.points[vv.fyz_ref_points[2]];
+            const Vec3& p3 = rdata.points[vv.fyz_ref_points[3]];
 
             vv.x = p0.x * vv.weights[0] + p1.x * vv.weights[1] + p2.x * vv.weights[2] + p3.x * vv.weights[3];
             vv.y = p0.y * vv.weights[0] + p1.y * vv.weights[1] + p2.y * vv.weights[2] + p3.y * vv.weights[3];
             vv.z = p0.z * vv.weights[0] + p1.z * vv.weights[1] + p2.z * vv.weights[2] + p3.z * vv.weights[3];
-    
         }
     }
-    // Recompute normals if needed
 }

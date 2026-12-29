@@ -41,11 +41,7 @@
 // SHADOW_SOFT_TAPS     0 = one raw depth fetch per tap (fast, blocky on GT750M)
 //                      1 = 4-sample manual bilinear per tap — smooth on every GPU
 // =============================================================================
-#ifdef BLENDER_BUILD
-#define SHADOW_ENABLED          0
-#else
 #define SHADOW_ENABLED          1
-#endif
 #define SHADOW_PCF_RADIUS       1
 #define SHADOW_GAUSSIAN_SIGMA   1.5f
 #define SHADOW_SOFT_TAPS        1
@@ -110,7 +106,6 @@ static Mat4 cachedLightSpaceMatrix;
 
 // --- HDR POST PROCESS GLOBALS ---
 static GLuint fboHDR=0, texHDR=0, texHDRDepth=0;
-float exposure = 1.0f;
 
 // =============================================================================
 // SHADOW SNIPPET BUILDER
@@ -208,26 +203,21 @@ static std::string injectAll(const char* tmpl,const ShadowSnippets& s){
 // =============================================================================
 // BUILT SHADER STRINGS (filled at startup)
 // =============================================================================
-static std::string v_shader_3d_1_built;
-static std::string f_shader_3d_1_map_built;   // map: no skybox reflections
-static std::string f_shader_3d_1_car_built;   // cars: skybox reflections
+static std::string v_shader_3d_2_built;
+static std::string f_shader_3d_2_map_built;   // map: no skybox reflections
+static std::string f_shader_3d_2_car_built;   // cars: skybox reflections
 
 // =============================================================================
 // RENDERER GLOBALS
-// prog3DMap  — level-1 map shader (no reflections)
-// prog3DCar  — level-1 car shader (with reflections)
+// prog3DMap  — level-2 map shader (no reflections)
+// prog3DCar  — level-2 car shader (with reflections)
 // prog3D0    — level-0 shader (albedo only), used for both if shader_level==0
 // =============================================================================
-static GLuint prog3DMap=0, prog3DCar=0, prog3D0=0;
+static GLuint prog3DMap=0, prog3DCar=0, prog3D0=0, prog3D1=0;
 static GLuint progHUD=0, progSkybox=0, progDepth=0, progPostProcess=0, progEffectPostProcess=0, progMap_tech=0, progCar_tech=0;
-#ifdef BLENDER_BUILD
-static bool blender_external_camera = false;
-static Mat4 blender_view_matrix = m_identity();
-static Mat4 blender_proj_matrix = m_identity();
-static GLuint blender_target_fbo = 0;
-static int blender_target_width = 1;
-static int blender_target_height = 1;
-#endif
+// Uniform locations — level 1 (VKDR1)
+static GLint uM_1=-1, uV_1=-1, uP_1=-1;
+static GLint uLPos_1=-1, uCamPos_1=-1, uMatSpecular_1=-1, uTexAlbedo_1=-1;
 static GLuint hudVAO=0, hudVBO=0;
 static GLuint skyboxVAO=0, skyboxVBO=0;
 static GLuint quadVAO=0, quadVBO=0;
@@ -261,21 +251,6 @@ static GLint uLightSpaceMatrix_car=-1, uShadowMap_car=-1;
 static GLint uVPSkybox=-1;
 static GLint uInvVP_skybox=-1;
 
-// Auto exposure globals
-static const int AE_GRID_SIZE = 8;
-static GLuint ae_pbo[2] = {0, 0};
-static int    ae_pbo_index = 0;
-static int    ae_frame_counter = 0;
-static int    ae_sample_interval = 8;
-static float  ae_target_exposure = 1.0f;
-static float  ae_adaptation_speed = 1.5f;
-
-static const int AE_HISTORY_MAX = 2048;
-static float ae_history_brightness[AE_HISTORY_MAX] = {};
-static float ae_history_time[AE_HISTORY_MAX] = {};
-static int   ae_history_index = 0;
-static int   ae_history_count = 0;
-static float ae_history_seconds = 3.0f;
 
 // =============================================================================
 // HELPERS
@@ -337,9 +312,9 @@ static GLuint createFallbackTex(){
     return tex;
 }
 
-// Cache all uniform locations for a level-1 program.
+// Cache all uniform locations for a level-2 program.
 // Pass a valid uTexSkybox pointer only for the car program.
-static void cacheLevel1Uniforms(GLuint prog,
+static void cacheLevel2Uniforms(GLuint prog,
     GLint& uM, GLint& uV, GLint& uP,
     GLint& uLPos, GLint& uCamPos, GLint& uAmbientStrength,
     GLint& uTexAlbedo, GLint& uTexRoughness,
@@ -513,19 +488,33 @@ void VKDR2_setup(int width,int height){
         SHADOW_ENABLED!=0,SHADOW_SOFT_TAPS!=0);
 
     // Build all shader variants from templates
-    v_shader_3d_1_built     = injectAll(v_shader_3d_1_tmpl,     snip);
-    f_shader_3d_1_map_built = injectAll(f_shader_3d_1_map_tmpl, snip);
-    f_shader_3d_1_car_built = injectAll(f_shader_3d_1_car_tmpl, snip);
+    v_shader_3d_2_built     = injectAll(v_shader_3d_2_tmpl,     snip);
+    f_shader_3d_2_map_built = injectAll(f_shader_3d_2_map_tmpl, snip);
+    f_shader_3d_2_car_built = injectAll(f_shader_3d_2_car_tmpl, snip);
 
     if(shader_level==0){
-        // Level-0: single program for everything
-        prog3D0   = createProg(v_shader_3d_0,           f_shader_3d_0);
+        prog3D0   = createProg(v_shader_3d_0, f_shader_3d_0);
         prog3DMap = prog3D0;
         prog3DCar = prog3D0;
+    } else if(shader_level==1){
+        prog3D1   = createProg(v_shader_3d_1, f_shader_3d_1);
+        prog3DMap = prog3D1;
+        prog3DCar = prog3D1;
+
+        uM_1           = glGetUniformLocation(prog3D1, "m");
+        uV_1           = glGetUniformLocation(prog3D1, "v");
+        uP_1           = glGetUniformLocation(prog3D1, "pr");
+        uLPos_1        = glGetUniformLocation(prog3D1, "lpos");
+        uCamPos_1      = glGetUniformLocation(prog3D1, "camPos");
+        uMatSpecular_1 = glGetUniformLocation(prog3D1, "matSpecular");
+        uTexAlbedo_1   = glGetUniformLocation(prog3D1, "texAlbedo");
+
+        glUseProgram(prog3D1);
+        glUniform1i(uTexAlbedo_1, 0);
+        glUseProgram(0);
     } else {
-        // Level-1: separate programs — map (no reflection) vs cars (reflection)
-        prog3DMap = createProg(v_shader_3d_1_built.c_str(), f_shader_3d_1_map_built.c_str());
-        prog3DCar = createProg(v_shader_3d_1_built.c_str(), f_shader_3d_1_car_built.c_str());
+        prog3DMap = createProg(v_shader_3d_2_built.c_str(), f_shader_3d_2_map_built.c_str());
+        prog3DCar = createProg(v_shader_3d_2_built.c_str(), f_shader_3d_2_car_built.c_str());
     }
 
     progHUD         = createProg(v_shader_hud,    f_shader_hud);
@@ -549,9 +538,9 @@ void VKDR2_setup(int width,int height){
     uVPSkybox = glGetUniformLocation(progSkybox,"vp");
     uInvVP_skybox = glGetUniformLocation(progSkybox,"invVP");
 
-    if(shader_level>=1){
+    if(shader_level>=2){
         // Cache + bind texture units for map program
-        cacheLevel1Uniforms(prog3DMap,
+        cacheLevel2Uniforms(prog3DMap,
             uM_map, uV_map, uP_map,
             uLPos_map, uCamPos_map, uAmbientStrength_map,
             uTexAlbedo_map, uTexRoughness_map,
@@ -563,7 +552,7 @@ void VKDR2_setup(int width,int height){
         glUseProgram(0);
 
         // Cache + bind texture units for car program
-        cacheLevel1Uniforms(prog3DCar,
+        cacheLevel2Uniforms(prog3DCar,
             uM_car, uV_car, uP_car,
             uLPos_car, uCamPos_car, uAmbientStrength_car,
             uTexAlbedo_car, uTexRoughness_car,
@@ -639,13 +628,6 @@ void VKDR2_setup(int width,int height){
     else printf("[HDR] FBO OK\n");
     glBindFramebuffer(GL_FRAMEBUFFER,0);
 
-    // Auto exposure PBOs
-    glGenBuffers(2, ae_pbo);
-    for(int i = 0; i < 2; i++){
-        glBindBuffer(GL_PIXEL_PACK_BUFFER, ae_pbo[i]);
-        glBufferData(GL_PIXEL_PACK_BUFFER, AE_GRID_SIZE*AE_GRID_SIZE*4*sizeof(float), NULL, GL_STREAM_READ);
-    }
-    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
 
 
     debug_init();
@@ -1115,15 +1097,13 @@ inline void renderPostProcess(
     GLuint quadVAO,
     int width,
     int height,
-    float& exposure,
-    float exposure_multiplyer,
+    float exposure,
     float nearPlane,
     float farPlane,
     float fps,
     PostProcessEffects& fx
 ) {
     updatePostProcessEffects(post_process_fx);
-    exposure *= exposure_multiplyer;
     static bool was_drunk = false;
     Uint32 now_ticks = SDL_GetTicks();
 
@@ -1228,6 +1208,7 @@ void VKDR2_render(){
         VKDR2_render_fancy();
         return;
     }
+    const bool usePostProcess = (shader_level >= 2);
     if(!progHUD||!progSkybox){rl("proghud or progskybox are cooked");return;};
     rl("matrices");
     float sxpos=(float)((int)(x_pos/shadow_jump))*shadow_jump;
@@ -1272,7 +1253,7 @@ void VKDR2_render(){
     // PASS 1: Shadow map
     // =========================================================
     rl("shadow pass");
-    if(SHADOW_ENABLED && shadows && shader_level>0){
+    if(SHADOW_ENABLED && shadows && shader_level>=2){
         glBindFramebuffer(GL_FRAMEBUFFER,fboShadow);
         glViewport(0,0,SHADOW_RESOLUTION,SHADOW_RESOLUTION);
         glClear(GL_DEPTH_BUFFER_BIT);
@@ -1291,8 +1272,8 @@ void VKDR2_render(){
     check_for_chunks_visible(proj.m, view.m);
 
     rl("main render");
-    glBindFramebuffer(GL_FRAMEBUFFER, fboHDR);
-    glClear(GL_COLOR_BUFFER_BIT|GL_DEPTH_BUFFER_BIT);
+    glBindFramebuffer(GL_FRAMEBUFFER, usePostProcess ? fboHDR : 0);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     // --- Skybox ---
 glDepthMask(GL_FALSE); glDisable(GL_DEPTH_TEST);
@@ -1317,7 +1298,7 @@ glUseProgram(progSkybox);
     // ----------------------------------------------------------
     for (auto& p:chunks_with_static_buffers){
         if (!chunks[p.first][p.second]->shall_render){continue;}
-        if(shader_level>=1 && !chunks[p.first][p.second]->staticBuffers.empty()){
+        if(shader_level>=2 && !chunks[p.first][p.second]->staticBuffers.empty()){
             glUseProgram(prog3DMap);
             glUniformMatrix4fv(uV_map,1,GL_FALSE,view.m);
             glUniformMatrix4fv(uP_map,1,GL_FALSE,proj.m);
@@ -1336,7 +1317,25 @@ glUseProgram(progSkybox);
                 Mat4 model=m_identity(); glUniformMatrix4fv(uM_map,1,GL_FALSE,model.m);
                 glDrawArrays(GL_TRIANGLES,0,b.indexCount);
             }
-        } else if (shader_level==0){
+        } else if (shader_level==1 && !chunks[p.first][p.second]->staticBuffers.empty()){
+            glUseProgram(prog3D1);
+            glUniformMatrix4fv(uV_1, 1, GL_FALSE, view.m);
+            glUniformMatrix4fv(uP_1, 1, GL_FALSE, proj.m);
+            if(selected_map==0) glUniform3f(uLPos_1, 100000.0f, 1000000.0f, 100000.0f);
+            else                glUniform3f(uLPos_1, 1000000.0f, 1000000.0f, 1000000.0f);
+            glUniform3f(uCamPos_1, x_pos, y_pos, z_pos);
+            glUniform3f(uMatSpecular_1, other_specular[0], other_specular[1], other_specular[2]);
+
+            Mat4 model = m_identity();
+            glUniformMatrix4fv(uM_1, 1, GL_FALSE, model.m);
+
+            for(auto &b : chunks[p.first][p.second]->staticBuffers){
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, b.textureID ? b.textureID : generic_texture);
+                glBindVertexArray(b.vao);
+                glDrawArrays(GL_TRIANGLES, 0, b.indexCount);
+            }
+        } else if (shader_level==0 && !chunks[p.first][p.second]->staticBuffers.empty()){
             glUseProgram(prog3D0);
             GLint uM0 = glGetUniformLocation(prog3D0,"m");
             GLint uV0 = glGetUniformLocation(prog3D0,"v");
@@ -1357,7 +1356,7 @@ glUseProgram(progSkybox);
     // Texture units: 0=albedo  1=roughness  4=shadowMap  6=skybox
     // ----------------------------------------------------------
     rl("car pass");
-    if(shader_level>=1 && (debug.mode== 0 || debug.mode==1)){
+    if(shader_level>=2 && (debug.mode== 0 || debug.mode==1)){
         glUseProgram(prog3DCar);
         glUniformMatrix4fv(uV_car,1,GL_FALSE,view.m);
         glUniformMatrix4fv(uP_car,1,GL_FALSE,proj.m);
@@ -1380,6 +1379,25 @@ glUseProgram(progSkybox);
             Mat4 model=m_identity(); glUniformMatrix4fv(uM_car,1,GL_FALSE,model.m);
             glDrawArrays(GL_TRIANGLES,0,car.faces_count*3);
         }
+    } else if (shader_level==1 && (debug.mode==0 || debug.mode==1)){
+        glUseProgram(prog3D1);
+        glUniformMatrix4fv(uV_1, 1, GL_FALSE, view.m);
+        glUniformMatrix4fv(uP_1, 1, GL_FALSE, proj.m);
+        if(selected_map==0) glUniform3f(uLPos_1, 100000.0f, 1000000.0f, 100000.0f);
+        else                glUniform3f(uLPos_1, 1000000.0f, 1000000.0f, 1000000.0f);
+        glUniform3f(uCamPos_1, x_pos, y_pos, z_pos);
+        glUniform3f(uMatSpecular_1, metal_specular[0], metal_specular[1], metal_specular[2]);
+
+        Mat4 model = m_identity();
+        glUniformMatrix4fv(uM_1, 1, GL_FALSE, model.m);
+
+        for(auto &car : cars){
+            if(car.vao==0) continue;
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, car.texture ? car.texture : generic_texture);
+            glBindVertexArray(car.vao);
+            glDrawArrays(GL_TRIANGLES, 0, car.faces_count*3);
+        }
     } else if (shader_level==0){
         glUseProgram(prog3D0);
         GLint uM0 = glGetUniformLocation(prog3D0,"m");
@@ -1394,77 +1412,6 @@ glUseProgram(progSkybox);
             Mat4 model=m_identity(); glUniformMatrix4fv(uM0,1,GL_FALSE,model.m);
             glBindVertexArray(car.vao); glDrawArrays(GL_TRIANGLES,0,car.faces_count*3);
         }
-    }
-
-    // =========================================================
-    // AUTO EXPOSURE
-    // =========================================================
-    if(auto_exposure){
-        ae_frame_counter++;
-        if(ae_frame_counter >= ae_sample_interval){
-            ae_frame_counter = 0;
-
-            int read_pbo  = ae_pbo_index;
-            int write_pbo = 1 - ae_pbo_index;
-            ae_pbo_index  = 1 - ae_pbo_index;
-
-            int x = clamp((int)(WIDTH  * 0.1f), 0, WIDTH  - AE_GRID_SIZE);
-            int y = clamp((int)(HEIGHT * 0.1f), 0, HEIGHT - AE_GRID_SIZE);
-            int w = clamp((int)(WIDTH  * 0.8f), 1, WIDTH  - x);
-            int h = clamp((int)(HEIGHT * 0.8f), 1, HEIGHT - y);
-
-            glBindFramebuffer(GL_FRAMEBUFFER, fboHDR);
-
-            // Kick off async readback — no stall
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, ae_pbo[write_pbo]);
-            glReadPixels(x, y, AE_GRID_SIZE, AE_GRID_SIZE, GL_RGBA, GL_FLOAT, 0);
-
-            // Read previous frame's result
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, ae_pbo[read_pbo]);
-            float* pixels = (float*)glMapBuffer(GL_PIXEL_PACK_BUFFER, GL_READ_ONLY);
-            if(pixels){
-                const int total = AE_GRID_SIZE * AE_GRID_SIZE;
-                float samples[AE_GRID_SIZE * AE_GRID_SIZE];
-                for(int i = 0; i < total; i++)
-                    samples[i] = pixels[i*4+0]*0.2126f
-                               + pixels[i*4+1]*0.7152f
-                               + pixels[i*4+2]*0.0722f;
-
-                std::sort(samples, samples + total);
-                int lo = (int)(total * 0.2f);
-                int hi = (int)(total * 0.8f);
-                float avg = 0;
-                for(int i = lo; i < hi; i++) avg += samples[i];
-                avg /= (float)(hi - lo);
-
-                float now = (float)SDL_GetTicks() / 1000.0f;
-                ae_history_brightness[ae_history_index] = avg;
-                ae_history_time[ae_history_index]       = now;
-                ae_history_index = (ae_history_index + 1) % AE_HISTORY_MAX;
-                ae_history_count = std::min(ae_history_count + 1, AE_HISTORY_MAX);
-
-                float smoothed = 0; int valid = 0;
-                for(int i = 0; i < ae_history_count; i++){
-                    if((now - ae_history_time[i]) <= ae_history_seconds){
-                        smoothed += ae_history_brightness[i]; valid++;
-                    }
-                }
-                smoothed = valid > 0 ? smoothed / (float)valid : avg;
-
-                ae_target_exposure = clamp(0.45f / (smoothed + 0.001f), 0.1f, 8.0f);
-                glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-            }
-
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        }
-
-        float delta = 1.0f / (float)(fps > 0 ? fps : 60);
-        exposure += (ae_target_exposure - exposure) * ae_adaptation_speed * delta;
-        exposure  = clamp(exposure, 0.1f, 8.0f);
-    } else {
-        ae_target_exposure = exposure;
-        exposure=1.0f;
     }
 
     // debug pass
@@ -1482,23 +1429,24 @@ glUseProgram(progSkybox);
    
    
    
-   rl("post process");
-    renderPostProcess(
-        progPostProcess,
-        progEffectPostProcess,
-        texHDR,
-        texHDRDepth,
-        fboAccum,
-        quadVAO,
-        WIDTH,
-        HEIGHT,
-        exposure,
-        exposure_multiplyer,
-        NEAR,
-        FAR_DISTANCE,
-        fps,
-        post_process_fx // sem dej název své proměnné typu PostProcessEffects
-    );
+    if (usePostProcess) {
+        rl("post process");
+        renderPostProcess(
+            progPostProcess,
+            progEffectPostProcess,
+            texHDR,
+            texHDRDepth,
+            fboAccum,
+            quadVAO,
+            WIDTH,
+            HEIGHT,
+            exposure_multiplyer,
+            NEAR,
+            FAR_DISTANCE,
+            fps,
+            post_process_fx
+        );
+    }
    
    
    

@@ -1167,9 +1167,23 @@ struct FolderNode {
     std::vector<TreeItem> items;                // objekty přímo v této složce
 };
 
+struct SavedGroupObjPos {
+    int idx;
+    Vec3 pos;
+    decltype(editorObject::start) start;
+    decltype(editorObject::end) end;
+    decltype(editorObject::slope_y) slope_y;
+};
+
 static FolderNode object_tree_root;
 static int selected_idx = -1;
+static std::string selected_group_path;
 static char editor_filter[64] = "";
+
+static bool group_dragging = false;
+static Vec3 group_drag_start_avg = { 0.0f, 0.0f, 0.0f };
+static Vec3 group_drag_cur_pos = { 0.0f, 0.0f, 0.0f };
+static std::vector<SavedGroupObjPos> group_drag_saved;
 
 static bool open_add_obj_popup = false;
 static int add_popup_step = 0; // 0 = výběr type, 1 = zadání hodnot
@@ -1215,7 +1229,141 @@ static void rebuild_objects_tree(FolderNode& root) {
         node->items.push_back({ i, parts.back() });
     }
 }
+static Vec3 get_editor_object_pos(const editorObject& eo) {
+    if (eo.type == "tree_rect" || eo.type == "bush_rect") {
+        return {
+            0.5f * static_cast<float>(eo.start.x + eo.end.x),
+            eo.pos.y,
+            0.5f * static_cast<float>(eo.start.y + eo.end.y)
+        };
+    }
+    if (eo.type == "slope") {
+        return { eo.pos.x, static_cast<float>(eo.slope_y.x), eo.pos.z };
+    }
+    return eo.pos;
+}
 
+static void apply_delta_from_base(editorObject& eo, const SavedGroupObjPos& base, const Vec3& delta) {
+    if (eo.type == "tree_rect" || eo.type == "bush_rect") {
+        int idx = static_cast<int>(roundf(delta.x));
+        int idz = static_cast<int>(roundf(delta.z));
+        eo.start.x = base.start.x + idx;
+        eo.end.x   = base.end.x   + idx;
+        eo.start.y = base.start.y + idz;
+        eo.end.y   = base.end.y   + idz;
+        eo.pos.y   = base.pos.y   + delta.y;
+    } else if (eo.type == "slope") {
+        int idx = static_cast<int>(roundf(delta.x));
+        int idy = static_cast<int>(roundf(delta.y));
+        int idz = static_cast<int>(roundf(delta.z));
+        eo.pos.x     = base.pos.x + static_cast<float>(idx);
+        eo.pos.z     = base.pos.z + static_cast<float>(idz);
+        eo.slope_y.x = base.slope_y.x + idy;
+        eo.slope_y.y = base.slope_y.y + idy;
+        eo.pos.y     = static_cast<float>(eo.slope_y.x);
+    } else {
+        eo.pos.x = base.pos.x + delta.x;
+        eo.pos.y = base.pos.y + delta.y;
+        eo.pos.z = base.pos.z + delta.z;
+    }
+}
+
+static void move_group_objects_by_delta(const std::vector<int>& indices, const Vec3& delta) {
+    for (int idx : indices) {
+        if (idx < 0 || idx >= static_cast<int>(editorObjects.size())) continue;
+        editorObject& eo = editorObjects[idx];
+        SavedGroupObjPos base = { idx, eo.pos, eo.start, eo.end, eo.slope_y };
+        apply_delta_from_base(eo, base, delta);
+    }
+}
+
+static const FolderNode* find_folder_node(const FolderNode& root, const std::string& path) {
+    std::vector<std::string> parts = split_name_path(path);
+    if (parts.empty()) return nullptr;
+    const FolderNode* node = &root;
+    for (const auto& part : parts) {
+        auto it = node->children.find(part);
+        if (it == node->children.end()) return nullptr;
+        node = &it->second;
+    }
+    return node;
+}
+
+static void collect_folder_object_indices(const FolderNode& node, std::vector<int>& out) {
+    for (const auto& item : node.items) {
+        out.push_back(item.idx);
+    }
+    for (const auto& kv : node.children) {
+        collect_folder_object_indices(kv.second, out);
+    }
+}
+
+static Vec3 compute_group_average_pos(const std::vector<int>& indices) {
+    Vec3 sum = { 0.0f, 0.0f, 0.0f };
+    int count = 0;
+    for (int idx : indices) {
+        if (idx < 0 || idx >= static_cast<int>(editorObjects.size())) continue;
+        Vec3 p = get_editor_object_pos(editorObjects[idx]);
+        sum.x += p.x;
+        sum.y += p.y;
+        sum.z += p.z;
+        count++;
+    }
+    if (count > 0) {
+        float inv = 1.0f / static_cast<float>(count);
+        sum.x *= inv;
+        sum.y *= inv;
+        sum.z *= inv;
+    }
+    return sum;
+}
+
+static void reset_group_drag() {
+    group_dragging = false;
+    group_drag_saved.clear();
+}
+
+static void draw_folder_node(
+    const FolderNode& node,
+    const std::string& parent_path,
+    int& current_idx,
+    std::string& current_group
+) {
+    for (const auto& kv : node.children) {
+        const std::string full_path = parent_path.empty()
+            ? kv.first
+            : (parent_path + "/" + kv.first);
+
+        ImGuiTreeNodeFlags flags =
+            ImGuiTreeNodeFlags_OpenOnArrow |
+            ImGuiTreeNodeFlags_OpenOnDoubleClick |
+            ImGuiTreeNodeFlags_SpanAvailWidth;
+        if (full_path == current_group) {
+            flags |= ImGuiTreeNodeFlags_Selected;
+        }
+
+        bool open = ImGui::TreeNodeEx(kv.first.c_str(), flags);
+        if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+            current_group = full_path;
+            current_idx = -1;
+            reset_group_drag();
+        }
+        if (open) {
+            draw_folder_node(kv.second, full_path, current_idx, current_group);
+            ImGui::TreePop();
+        }
+    }
+
+    for (const auto& item : node.items) {
+        ImGui::PushID(item.idx);
+        if (ImGui::Selectable(item.label.c_str(), item.idx == current_idx)) {
+            current_idx = item.idx;
+            current_group.clear();
+            reset_group_drag();
+        }
+        ImGui::PopID();
+    }
+}
 static void draw_folder_node(const FolderNode& node, int& current_idx) {
     for (const auto& kv : node.children) {
         if (ImGui::TreeNode(kv.first.c_str())) {
@@ -1393,7 +1541,6 @@ static bool draw_object_fields(editorObject& eo, bool* name_committed = nullptr)
 
     return changed;
 }
-
 void draw_editor_right_panel(float menu_bar_height) {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
     const float panel_w = 340.0f;
@@ -1409,6 +1556,11 @@ void draw_editor_right_panel(float menu_bar_height) {
     if (!ImGui::Begin("Editor", nullptr, panel_flags)) {
         ImGui::End();
         return;
+    }
+
+    if (editor_tree_dirty) {
+        rebuild_objects_tree(object_tree_root);
+        editor_tree_dirty = false;
     }
 
     // =========================================================================
@@ -1434,16 +1586,14 @@ void draw_editor_right_panel(float menu_bar_height) {
                     ImGui::PushID(i);
                     if (ImGui::Selectable(display.c_str(), i == selected_idx)) {
                         selected_idx = i;
+                        selected_group_path.clear();
+                        reset_group_drag();
                     }
                     ImGui::PopID();
                 }
             }
         } else {
-            if (editor_tree_dirty) {
-                rebuild_objects_tree(object_tree_root);
-                editor_tree_dirty = false;
-            }
-            draw_folder_node(object_tree_root, selected_idx);
+            draw_folder_node(object_tree_root, "", selected_idx, selected_group_path);
         }
 
         ImGui::Spacing();
@@ -1458,14 +1608,86 @@ void draw_editor_right_panel(float menu_bar_height) {
     ImGui::EndChild();
 
     // =========================================================================
-    // 2. DOLNÍ ČÁST: PARAMETRY VYBRANÉHO OBJEKTU
+    // 2. DOLNÍ ČÁST: PARAMETRY VYBRANÉHO OBJEKTU NEBO GROUPY
     // =========================================================================
     ImGui::BeginChild("##editor_inspector", ImVec2(0.0f, 0.0f), true);
 
     bool do_duplicate = false;
     bool do_delete = false;
 
-    if (selected_idx >= 0 && selected_idx < static_cast<int>(editorObjects.size())) {
+    if (!selected_group_path.empty()) {
+        const FolderNode* group_node = find_folder_node(object_tree_root, selected_group_path);
+        std::vector<int> group_indices;
+        if (group_node) {
+            collect_folder_object_indices(*group_node, group_indices);
+        }
+
+        if (group_indices.empty()) {
+            selected_group_path.clear();
+            reset_group_drag();
+            ImGui::TextDisabled("Vyber položku nebo groupu v sekci Objects.");
+        } else {
+            ImGui::Text("Group: %s (%zu obj.)", selected_group_path.c_str(), group_indices.size());
+            ImGui::Separator();
+
+            Vec3 avg = compute_group_average_pos(group_indices);
+            Vec3 display_pos = group_dragging ? group_drag_cur_pos : avg;
+
+            bool pos_changed = ImGui::DragFloat3("Pos", &display_pos.x, 0.1f);
+
+            if (ImGui::IsItemActivated() && !group_dragging) {
+                group_dragging = true;
+                group_drag_start_avg = avg;
+                group_drag_cur_pos = display_pos;
+                group_drag_saved.clear();
+                group_drag_saved.reserve(group_indices.size());
+                for (int idx : group_indices) {
+                    if (idx < 0 || idx >= static_cast<int>(editorObjects.size())) continue;
+                    const editorObject& eo = editorObjects[idx];
+                    group_drag_saved.push_back({ idx, eo.pos, eo.start, eo.end, eo.slope_y });
+                }
+            }
+
+            if (pos_changed) {
+                if (group_dragging) {
+                    group_drag_cur_pos = display_pos;
+                    Vec3 total_delta = {
+                        display_pos.x - group_drag_start_avg.x,
+                        display_pos.y - group_drag_start_avg.y,
+                        display_pos.z - group_drag_start_avg.z
+                    };
+                    for (const auto& base : group_drag_saved) {
+                        if (base.idx < 0 || base.idx >= static_cast<int>(editorObjects.size())) continue;
+                        apply_delta_from_base(editorObjects[base.idx], base, total_delta);
+                    }
+                } else {
+                    Vec3 delta = {
+                        display_pos.x - avg.x,
+                        display_pos.y - avg.y,
+                        display_pos.z - avg.z
+                    };
+                    move_group_objects_by_delta(group_indices, delta);
+                }
+                editor_world_dirty = true;
+            }
+
+            if (group_dragging && !ImGui::IsItemActive()) {
+                reset_group_drag();
+            }
+
+            if (ImGui::Button("Přesunout na kameru")) {
+                Vec3 cur_avg = compute_group_average_pos(group_indices);
+                Vec3 delta = {
+                    x_pos - cur_avg.x,
+                    y_pos - cur_avg.y,
+                    z_pos - cur_avg.z
+                };
+                move_group_objects_by_delta(group_indices, delta);
+                reset_group_drag();
+                editor_world_dirty = true;
+            }
+        }
+    } else if (selected_idx >= 0 && selected_idx < static_cast<int>(editorObjects.size())) {
         editorObject& eo = editorObjects[selected_idx];
 
         ImGui::Text("%s  (#%d)", eo.type.c_str(), selected_idx);
@@ -1482,7 +1704,7 @@ void draw_editor_right_panel(float menu_bar_height) {
             editor_tree_dirty = true;
         }
     } else {
-        ImGui::TextDisabled("Vyber položku v sekci Objects.");
+        ImGui::TextDisabled("Vyber položku nebo groupu v sekci Objects.");
     }
 
     if (do_duplicate) {
@@ -1547,6 +1769,8 @@ void draw_editor_right_panel(float menu_bar_height) {
             if (ImGui::Button("Přidat")) {
                 editorObjects.push_back(add_draft);
                 selected_idx = static_cast<int>(editorObjects.size()) - 1;
+                selected_group_path.clear();
+                reset_group_drag();
                 editor_tree_dirty = true;
                 editor_world_dirty = true;
                 ImGui::CloseCurrentPopup();
@@ -1561,6 +1785,8 @@ void draw_editor_right_panel(float menu_bar_height) {
 
     ImGui::End();
 }
+
+
 void render_imgui(){
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
@@ -1814,6 +2040,10 @@ void render_imgui(){
         if (ImGui::BeginMenu("Debug")) {
             if (ImGui::BeginMenu("Joint line thickness")) {
                 ImGui::SliderFloat("Thickness", &debug.joint_rendered_thickness, 0.001f, 0.1f, "%.3f");
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("OBB line thickness")) {
+                ImGui::SliderFloat("Thickness", &debug.obb_rendered_thickness, 0.001f, 0.1f, "%.3f");
                 ImGui::EndMenu();
             }
             if (ImGui::BeginMenu("Hide groups")){

@@ -2073,20 +2073,20 @@ void gen_map_other()
         create_cube(150.9f,2.0f,208.0f, 0.5f,4.0f,16.0f, 0.0f,0.0f,0.0f, 3, 0.5f, false);
 
         // those goofyahh ramps with walls
-        create_ramp(170.0f,0.0f,  30.0f,  40,  40.0f, 1.0f, 1.5f, 90.0f, 180.0f, 0.5f);
-        create_cube(170.0f,80.0f, -7.6f,       40.0f, 100.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
-        create_ramp(170.0f,120.0f,-7.6f,  40, 40.0f, 1.6f, 1.5f, 90.0f, 180.0f, 0.5f, 90.0f);
-        create_cube(170.0f,100.0f,200.0f,     40.0f, 80.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
+        // create_ramp(170.0f,0.0f,  30.0f,  40,  40.0f, 1.0f, 1.5f, 90.0f, 180.0f, 0.5f);
+        // create_cube(170.0f,80.0f, -7.6f,       40.0f, 100.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
+        // create_ramp(170.0f,120.0f,-7.6f,  40, 40.0f, 1.6f, 1.5f, 90.0f, 180.0f, 0.5f, 90.0f);
+        // create_cube(170.0f,100.0f,200.0f,     40.0f, 80.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
 
-        create_ramp(200.0f,0.0f, 30.0f,  20,  20.0f, 1.0f, 1.5f, 90.0f, 180.0f, 0.5f);
-        create_cube(200.0f,40.0f,11.6f,       20.0f, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
-        create_ramp(200.0f,60.0f,11.6f,  20,  20.0f, 1.6f, 1.5f, 90.0f, 180.0f, 0.5f, 90.0f);
-        create_cube(200.0f,60.0f,100.0f,      20.0f, 40.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
+        create_ramp(160.0f,0.0f, 30.0f,  20,  20.0f, 1.0f, 1.5f, 90.0f, 180.0f, 0.5f);
+        create_cube(160.0f,40.0f,11.6f,       20.0f, 50.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
+        create_ramp(160.0f,60.0f,11.6f,  20,  20.0f, 1.6f, 1.5f, 90.0f, 180.0f, 0.5f, 90.0f);
+        create_cube(160.0f,60.0f,100.0f,      20.0f, 40.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
 
-        create_ramp(215.0f,0.0f, 30.0f,  10,  10.0f, 1.0f, 1.5f, 90.0f, 180.0f, 0.5f);
-        create_cube(215.0f,20.0f,21.2f,       10.0f, 25.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
-        create_ramp(215.0f,30.0f,21.2f,  10,  10.0f, 1.6f, 1.5f, 90.0f, 180.0f, 0.5f, 90.0f);
-        create_cube(215.0f,30.0f,50.0f,       10.0f, 20.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
+        create_ramp(175.0f,0.0f, 30.0f,  10,  10.0f, 1.0f, 1.5f, 90.0f, 180.0f, 0.5f);
+        create_cube(175.0f,20.0f,21.2f,       10.0f, 25.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
+        create_ramp(175.0f,30.0f,21.2f,  10,  10.0f, 1.6f, 1.5f, 90.0f, 180.0f, 0.5f, 90.0f);
+        create_cube(175.0f,30.0f,50.0f,       10.0f, 20.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3,0.5f, false);
 
         // the wall behind the huge slope
         create_cube(130,5.0f, 0.5f,  80.0f, 11.0f, 1.0f, 0.0f, 0.0f, 0.0f, 3, 0.5f, false);

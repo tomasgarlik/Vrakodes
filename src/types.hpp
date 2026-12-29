@@ -549,6 +549,7 @@ struct debuginfostruct {
     bool hide_group[MAX_GROUPS]={};
     int mode=0;
     float joint_rendered_thickness=0.01;
+    float obb_rendered_thickness=0.05;
     float motion_amp=20.0f;
     bool enable_motion_amp=false;
     std::atomic<bool> debug_enabled{false};

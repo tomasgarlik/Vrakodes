@@ -314,7 +314,7 @@ inline void draw_car_debug() {
         int center_cz = (int)floorf(z_pos / (float)CHUNK_SIZE);
 
         auto draw_edge = [](Vec3 s, Vec3 e) {
-            debug_draw_cylinder(s, e, 0.05f);
+            debug_draw_cylinder(s, e, debug.obb_rendered_thickness);
         };
 
         for (int cz = center_cz - chunks_drawn; cz <= center_cz + chunks_drawn; cz++) {

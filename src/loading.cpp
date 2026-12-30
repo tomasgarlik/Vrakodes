@@ -14,7 +14,8 @@
 #include <string.h>
 #include <locale.h>
 #include <fstream>
-#include <OpenGL/gl.h>
+// #include <OpenGL/gl.h>
+#include "opengl_include.h"
 #include "constants.h"
 #include "types.hpp"
 #include "function_definitions.h"
@@ -849,7 +850,7 @@ void load_map_icons() {
         "assets/testmap_icon.png",
         "assets/redmap_icon.png",
         "assets/mountainmap_icon.png",
-        "assets/testmap_icon.png"
+        "assets/ng_testmap_icon.png"
     };
 
     for (int i = 0; i < MAX_MAPS; i++) {

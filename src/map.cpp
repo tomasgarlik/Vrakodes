@@ -14,7 +14,7 @@
 #include <string.h>
 #include <locale.h>
 #include <fstream>
-#include <OpenGL/gl.h>
+#include "function_definitions.h"
 #include "constants.h"
 #include "types.hpp"
 #include "function_definitions.h"

@@ -5,6 +5,8 @@
 #include <memory>
 #include <chrono>
 #include <future>
+#undef NEAR
+#undef FAR
 inline int covered[COVERED_SIZE];
 inline int i;
 inline int j;

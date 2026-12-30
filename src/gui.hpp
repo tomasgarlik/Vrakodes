@@ -817,7 +817,7 @@ void display_settings(){
     display_check_box(itemx, itemy, t_fullscreen, "Fullscreen");
     display_check_box(itemx, itemy, t_highdpi, "High DPI");
     display_slider_int(itemx, itemy, t_shader_level, 0, 2, "Shader level");
-    display_slider_int(itemx, itemy, t_renderer, 0, 1, "Renderer");
+    // display_slider_int(itemx, itemy, t_renderer, 0, 1, "Renderer");
     display_slider_int(itemx, itemy, t_tex_pres, 1, 20, "Texture precision");
     display_slider_int(itemx, itemy, t_hud_render_interval, 1, 1000, "HUD render interval");
     display_slider_int(itemx, itemy, t_STARTPAUSELENGTH, 5, 60, "Start pause length");
@@ -906,7 +906,7 @@ void display_pause_menu(){
         change_menu(MENU_TYPE_SETTINGS);
     }
     if (display_button(450, 400, 250, 80, "Quit")){
-        exit(0);
+        quit(0);
     }
     if (display_button(450, 200, 250, 80, "Add vehicle")){
         if (menu_type==3){

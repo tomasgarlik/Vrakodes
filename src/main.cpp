@@ -648,6 +648,24 @@ io.Fonts->AddFontFromFileTTF("fonts/font.ttf", 20.0f, &config, ranges.Data);
 		framelenght = SDL_GetTicks64() - timestart;
 		fps_update();
     }
+	if (check_in_progress && check_future.valid()) {
+    check_future.wait();
+    check_in_progress = false;
+}
+
+carb.fyz_stop.store(true);
+carb.pause_requested.store(false);
+if (fysics_thread.joinable()) {
+    fysics_thread.join();
+}
+
+ImGui_ImplOpenGL3_Shutdown();
+ImGui_ImplSDL2_Shutdown();
+ImGui::DestroyContext();
+
+SDL_GL_DeleteContext(context);
+SDL_DestroyWindow(window);
+SDL_Quit();
     SDL_GL_DeleteContext(context);
     SDL_DestroyWindow(window);
     SDL_Quit();

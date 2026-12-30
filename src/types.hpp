@@ -1,5 +1,5 @@
 #include "vehicle_objects_json.hpp"
-
+#include <atomic>
 typedef struct { float w, x, y, z; } Vec4;
 typedef struct Vec3 {
     float x=0.0f;
@@ -596,6 +596,7 @@ struct carsTripplebuffer {
     std::atomic<bool> pause_requested{false};
     std::atomic<float> slomo_slowness{1.0f};
     std::atomic<float> nestiham_factor{1.0f};
+    std::atomic<bool> fyz_stop{false};
 };
 struct PhysicsWorkerState {
     std::atomic<int> begin{0};

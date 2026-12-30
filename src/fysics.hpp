@@ -46,7 +46,7 @@ void apply_force_dir(point &from, point &to, float force, float dt)
     from.vz += (nz * force / from.mass) * dt;
 }
 void deactivate_joint(cardata& c, int index) {
-    printf("deactivating joint %d\n", index);
+    // printf("deactivating joint %d\n", index);
     // if (index < 0 || index >= c.active_joints_count) return; //protection not needed
 
     joint_core tempc = c.joints_core[index];
@@ -1160,7 +1160,9 @@ void step_simulation() {
 
 
 
-
+        if (carb.fyz_stop.load()){
+            break;
+        }
         if (carb.pause_requested.load()) {
             carb.fyz_paused.store(true);
             while (carb.pause_requested.load()) {
@@ -1344,6 +1346,7 @@ void step_simulation() {
             }
         }
     }
+    ensure_physics_workers(0);
 }
 void update_collision_box(collision_box& b) {
     // 1. Střed a poloviční rozměry (jen pokud nebyly zadané přímo)

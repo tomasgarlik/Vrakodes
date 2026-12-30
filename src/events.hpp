@@ -214,8 +214,8 @@ static void update_drunk_inputs(bool fx_enabled, float promile_raw,
 }
 void quit(int code)
 {
-    SDL_Quit();
-    exit(code);
+    (void)code;
+    running = 0;
 }
 int handle_key(SDL_Keysym keysym, SDL_Window* screen, bool pause_enabled)
 {
@@ -223,10 +223,7 @@ int handle_key(SDL_Keysym keysym, SDL_Window* screen, bool pause_enabled)
     switch (keysym.sym) {
 	case SDL_WINDOWEVENT:
 		if (event.window.event==SDL_WINDOWEVENT_CLOSE){
-			SDL_Quit();
-			running=false;
-			SDL_DestroyWindow(window);
-			exit(0);
+			quit(0);
 		}
 		break;
 	case SDLK_LSHIFT:
@@ -561,8 +558,8 @@ int process_events(SDL_Window* screen, bool enable_pause)
 			audio_switch_to_sound2();
 			last_time_gas = true;
 		}
-	printf("vel=%.2f | boost=%.3f | car_pow=%.1f | p1_force=%.1f\n",
-	       vel, boost, cars[driving_car].engine_power, p1_force);
+	// printf("vel=%.2f | boost=%.3f | car_pow=%.1f | p1_force=%.1f\n",
+	//        vel, boost, cars[driving_car].engine_power, p1_force);
 	} else {
 		if (last_time_gas) {
 			audio_switch_to_sound1();

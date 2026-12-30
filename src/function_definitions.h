@@ -1,4 +1,10 @@
 #pragma once
+#include <string>
+#include <vector>
+#include <SDL.h>
+#include <SDL_opengl.h>
+#include "constants.h"   // pokud na něm závisí types.hpp
+#include "types.hpp"
 void change_driving_car_vars();
 void quit(int code);
 int handle_key(SDL_Keysym keysym, SDL_Window* screen);

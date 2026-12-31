@@ -458,7 +458,7 @@ int process_events(SDL_Window* screen, bool enable_pause)
 				// mousepoint={(int)((float)mouseX*retina_scale), (int)((float)mouseY*retina_scale)};
 				mousepoint={(int)(((float)mouseX/(float)WIDTH)*(float)HUD_WIDTH), (int)(((float)mouseY/(float)HEIGHT)*(float)HUD_HEIGHT)};
 				if (menu_type==0){
-					if (in_car_mode){
+					if (in_car_mode || editor_mode){
 						// volant_pos=-((x_mouse-WD2)*CITLIVOST_RIZENI);
 
 					} else {
@@ -509,7 +509,7 @@ int process_events(SDL_Window* screen, bool enable_pause)
 	//printf("%f",speed);
 	//printf("%d",event.button.button);
 	if (menu_type==0){
-		if (in_car_mode==0){
+		if (in_car_mode==0 && !editor_mode){
 			x_pos-=sin_deg(x_rot+90)*sin_deg(y_rot-90)*speed/fps;
 			y_pos+=sin_deg(y_rot)*speed/fps;
 			z_pos-=sin_deg(x_rot)*sin_deg(y_rot-90)*speed/fps;

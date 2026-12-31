@@ -1450,6 +1450,12 @@ bool load_map(const std::string& json_path) {
                             eo.obbs.push_back(b);
                         }
                     }
+                    float ab_a[3], ab_b[3];
+                    if (read_vec3(gen, "ab_a", ab_a) && read_vec3(gen, "ab_b", ab_b)) {
+                        eo.has_ab = true;
+                        eo.ab_a = { ab_a[0], ab_a[1], ab_a[2] };
+                        eo.ab_b = { ab_b[0], ab_b[1], ab_b[2] };
+                    }
                 } else {
                     std::printf("WARNING: unknown generator type '%s'\n", type.c_str());
                     continue;
@@ -1697,6 +1703,10 @@ bool save_map(const std::string& json_path) {
                         obbs_arr.push_back(std::move(b_json));
                     }
                     g["obbs"] = std::move(obbs_arr);
+                }
+                if (eo.has_ab) {
+                    g["ab_a"] = json::array({ eo.ab_a.x, eo.ab_a.y, eo.ab_a.z });
+                    g["ab_b"] = json::array({ eo.ab_b.x, eo.ab_b.y, eo.ab_b.z });
                 }
             } else {
                 std::printf("WARNING: skipping unknown generator type '%s' during save\n",

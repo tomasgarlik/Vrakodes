@@ -247,10 +247,260 @@ inline void draw_car_debug_line_amp(const cardata& c, const carrenderdata& rdata
         debug.joint_rendered_thickness
     }});
 }
+void get_editor_selected_indices(std::vector<int>& out);
 
+inline Vec3 debug_rotate_euler(Vec3 p, float rx, float ry, float rz) {
+    float sx = sinf(rx), cx = cosf(rx);
+    float sy = sinf(ry), cy = cosf(ry);
+    float sz = sinf(rz), cz = cosf(rz);
+
+    // Stejné pořadí rotací (Y -> X -> Z) jako u OBB vykreslování v draw_car_debug
+    float x1 = p.x * cy + p.z * sy;
+    float z1 = -p.x * sy + p.z * cy;
+    p.x = x1; p.z = z1;
+
+    float y1 = p.y * cx - p.z * sx;
+    float z2 = p.y * sx + p.z * cx;
+    p.y = y1; p.z = z2;
+
+    float x2 = p.x * cz - p.y * sz;
+    float y2 = p.x * sz + p.y * cz;
+    p.x = x2; p.y = y2;
+
+    return p;
+}
+
+inline void debug_draw_box_mesh_orange(const Vec3 v[8]) {
+    // Lehce odlišené odstíny oranžové podle osy stěny, aby byly vidět hrany i bez stínování
+    // Horní (+Y) a spodní (-Y)
+    debug_set_color(1.0f, 0.62f, 0.12f);
+    debug_draw_triangle(v[3], v[2], v[6]);
+    debug_draw_triangle(v[3], v[6], v[7]);
+    debug_draw_triangle(v[4], v[5], v[1]);
+    debug_draw_triangle(v[4], v[1], v[0]);
+
+    // Přední (+Z) a zadní (-Z)
+    debug_set_color(1.0f, 0.48f, 0.0f);
+    debug_draw_triangle(v[0], v[1], v[2]);
+    debug_draw_triangle(v[0], v[2], v[3]);
+    debug_draw_triangle(v[5], v[4], v[7]);
+    debug_draw_triangle(v[5], v[7], v[6]);
+
+    // Pravá (+X) a levá (-X)
+    debug_set_color(0.85f, 0.36f, 0.0f);
+    debug_draw_triangle(v[1], v[5], v[6]);
+    debug_draw_triangle(v[1], v[6], v[2]);
+    debug_draw_triangle(v[4], v[0], v[3]);
+    debug_draw_triangle(v[4], v[3], v[7]);
+}
+
+inline void debug_draw_editor_box(Vec3 center, Vec3 half_extents, Vec3 rot_deg) {
+    const float d2r = PI / 180.0f;
+    const float rx = rot_deg.x * d2r;
+    const float ry = rot_deg.y * d2r;
+    const float rz = rot_deg.z * d2r;
+
+    const float hx = fabsf(half_extents.x);
+    const float hy = fabsf(half_extents.y);
+    const float hz = fabsf(half_extents.z);
+
+    const float vx[8] = {-hx,  hx,  hx, -hx, -hx,  hx,  hx, -hx};
+    const float vy[8] = {-hy, -hy,  hy,  hy, -hy, -hy,  hy,  hy};
+    const float vz[8] = { hz,  hz,  hz,  hz, -hz, -hz, -hz, -hz};
+
+    Vec3 v[8];
+    for (int i = 0; i < 8; i++) {
+        Vec3 p = debug_rotate_euler({vx[i], vy[i], vz[i]}, rx, ry, rz);
+        v[i] = {p.x + center.x, p.y + center.y, p.z + center.z};
+    }
+    debug_draw_box_mesh_orange(v);
+}
+
+inline void debug_draw_editor_obb_nested(
+    Vec3 parent_pos, Vec3 parent_rot_deg,
+    Vec3 local_center, Vec3 half_extents, Vec3 local_rot_deg
+) {
+    const float d2r = PI / 180.0f;
+    const float lrx = local_rot_deg.x * d2r;
+    const float lry = local_rot_deg.y * d2r;
+    const float lrz = local_rot_deg.z * d2r;
+
+    const float prx = parent_rot_deg.x * d2r;
+    const float pry = parent_rot_deg.y * d2r;
+    const float prz = parent_rot_deg.z * d2r;
+
+    const float hx = fabsf(half_extents.x);
+    const float hy = fabsf(half_extents.y);
+    const float hz = fabsf(half_extents.z);
+
+    const float vx[8] = {-hx,  hx,  hx, -hx, -hx,  hx,  hx, -hx};
+    const float vy[8] = {-hy, -hy,  hy,  hy, -hy, -hy,  hy,  hy};
+    const float vz[8] = { hz,  hz,  hz,  hz, -hz, -hz, -hz, -hz};
+
+    Vec3 v[8];
+    for (int i = 0; i < 8; i++) {
+        Vec3 p = debug_rotate_euler({vx[i], vy[i], vz[i]}, lrx, lry, lrz);
+        p.x += local_center.x;
+        p.y += local_center.y;
+        p.z += local_center.z;
+        p = debug_rotate_euler(p, prx, pry, prz);
+        v[i] = {p.x + parent_pos.x, p.y + parent_pos.y, p.z + parent_pos.z};
+    }
+    debug_draw_box_mesh_orange(v);
+}
+
+bool get_editor_ab_world_points(Vec3& outA, Vec3& outB);
+inline void draw_editor_selection_debug() {
+    if (!editor_mode || debug.mode == 0) return;
+
+    std::vector<int> selected;
+    get_editor_selected_indices(selected);
+    if (selected.empty()) return;
+
+    for (int idx : selected) {
+        if (idx < 0 || idx >= static_cast<int>(editorObjects.size())) continue;
+        const editorObject& eo = editorObjects[idx];
+
+        if (eo.type == "cube") {
+            debug_draw_editor_box(
+                eo.pos,
+                {eo.size.x * 0.5f, eo.size.y * 0.5f, eo.size.z * 0.5f},
+                eo.rot
+            );
+        } else if (eo.type == "model") {
+            if (eo.obbs.empty()) {
+                // Záložní box 1×1×1, pokud model ještě nemá žádné OBB
+                debug_draw_editor_box(eo.pos, {0.5f, 0.5f, 0.5f}, eo.rot);
+            } else {
+                for (const collision_box& b : eo.obbs) {
+                    debug_draw_editor_obb_nested(
+                        eo.pos,
+                        eo.rot,
+                        {b.cx, b.cy, b.cz},
+                        {b.hx * 0.5f, b.hy * 0.5f, b.hz * 0.5f},
+                        {b.rx, b.ry, b.rz}
+                    );
+                }
+            }
+        } else if (eo.type == "tree_rect" || eo.type == "bush_rect") {
+            float min_x = fminf((float)eo.start.x, (float)eo.end.x);
+            float max_x = fmaxf((float)eo.start.x, (float)eo.end.x);
+            float min_z = fminf((float)eo.start.y, (float)eo.end.y);
+            float max_z = fmaxf((float)eo.start.y, (float)eo.end.y);
+            debug_draw_editor_box(
+                {(min_x + max_x) * 0.5f, eo.pos.y + 1.0f, (min_z + max_z) * 0.5f},
+                {fmaxf((max_x - min_x) * 0.5f, 0.5f), 1.0f, fmaxf((max_z - min_z) * 0.5f, 0.5f)},
+                {0.0f, 0.0f, 0.0f}
+            );
+        } else if (eo.type == "slope") {
+            float min_y = fminf((float)eo.slope_y.x, (float)eo.slope_y.y);
+            float max_y = fmaxf((float)eo.slope_y.x, (float)eo.slope_y.y);
+            debug_draw_editor_box(
+                {eo.pos.x + eo.size.x * 0.5f, (min_y + max_y) * 0.5f, eo.pos.z + eo.size.z * 0.5f},
+                {fmaxf(fabsf(eo.size.x) * 0.5f, 0.5f), fmaxf((max_y - min_y) * 0.5f, 0.25f), fmaxf(fabsf(eo.size.z) * 0.5f, 0.5f)},
+                {0.0f, 0.0f, 0.0f}
+            );
+        } else if (eo.type == "ramp") {
+            debug_draw_editor_box(
+                eo.pos,
+                {eo.size.x * 0.5f, eo.size.y * 0.5f, eo.size.z * 0.5f},
+                {0.0f, eo.rot.y, 0.0f}
+            );
+        } else if (eo.type == "loop") {
+            debug_draw_editor_box(
+                eo.pos,
+                {fmaxf(eo.width * 0.5f, 0.5f), fmaxf(eo.thickness * 0.5f, 0.5f), fmaxf(eo.length * 0.5f, 0.5f)},
+                {0.0f, 0.0f, 0.0f}
+            );
+        } else {
+            // klady, retarder, stopsign apod.
+            debug_draw_editor_box(eo.pos, {0.75f, 0.75f, 0.75f}, {0.0f, eo.rot.y, 0.0f});
+        }
+    }
+
+}
+inline void debug_draw_ab_marker(Vec3 c, float r) {
+    Vec3 t  = { c.x,     c.y + r, c.z     };
+    Vec3 b  = { c.x,     c.y - r, c.z     };
+    Vec3 px = { c.x + r, c.y,     c.z     };
+    Vec3 nx = { c.x - r, c.y,     c.z     };
+    Vec3 pz = { c.x,     c.y,     c.z + r };
+    Vec3 nz = { c.x,     c.y,     c.z - r };
+
+    // Horní polovina
+    debug_draw_triangle(pz, px, t);
+    debug_draw_triangle(px, nz, t);
+    debug_draw_triangle(nz, nx, t);
+    debug_draw_triangle(nx, pz, t);
+
+    // Dolní polovina
+    debug_draw_triangle(px, pz, b);
+    debug_draw_triangle(nz, px, b);
+    debug_draw_triangle(nx, nz, b);
+    debug_draw_triangle(pz, nx, b);
+}
+
+inline void debug_draw_ab_beam(Vec3 a, Vec3 b, float r) {
+    Vec3 d = { b.x - a.x, b.y - a.y, b.z - a.z };
+    float len = sqrtf(d.x * d.x + d.y * d.y + d.z * d.z);
+    if (len < 1e-4f) return;
+    d.x /= len; d.y /= len; d.z /= len;
+
+    Vec3 up = (fabsf(d.y) < 0.9f) ? Vec3{ 0.0f, 1.0f, 0.0f } : Vec3{ 1.0f, 0.0f, 0.0f };
+    Vec3 u = {
+        d.y * up.z - d.z * up.y,
+        d.z * up.x - d.x * up.z,
+        d.x * up.y - d.y * up.x
+    };
+    float ulen = sqrtf(u.x * u.x + u.y * u.y + u.z * u.z);
+    if (ulen < 1e-4f) return;
+    u.x = (u.x / ulen) * r; u.y = (u.y / ulen) * r; u.z = (u.z / ulen) * r;
+
+    Vec3 v = {
+        d.y * u.z - d.z * u.y,
+        d.z * u.x - d.x * u.z,
+        d.x * u.y - d.y * u.x
+    };
+
+    Vec3 qa[4] = {
+        { a.x + u.x, a.y + u.y, a.z + u.z },
+        { a.x + v.x, a.y + v.y, a.z + v.z },
+        { a.x - u.x, a.y - u.y, a.z - u.z },
+        { a.x - v.x, a.y - v.y, a.z - v.z }
+    };
+    Vec3 qb[4] = {
+        { b.x + u.x, b.y + u.y, b.z + u.z },
+        { b.x + v.x, b.y + v.y, b.z + v.z },
+        { b.x - u.x, b.y - u.y, b.z - u.z },
+        { b.x - v.x, b.y - v.y, b.z - v.z }
+    };
+
+    for (int i = 0; i < 4; ++i) {
+        int n = (i + 1) & 3;
+        debug_draw_triangle(qa[i], qa[n], qb[n]);
+        debug_draw_triangle(qa[i], qb[n], qb[i]);
+    }
+}
+
+inline void draw_editor_ab_debug() {
+    if (!editor_mode) return;
+
+    Vec3 abA, abB;
+    if (!get_editor_ab_world_points(abA, abB)) return;
+
+    debug_set_color(0.1f, 1.0f, 0.3f);   // A = zelená
+    debug_draw_ab_marker(abA, 0.35f);
+
+    debug_set_color(1.0f, 0.15f, 0.25f); // B = červená
+    debug_draw_ab_marker(abB, 0.35f);
+
+    debug_set_color(1.0f, 1.0f, 0.0f);   // spojnice A–B
+    debug_draw_ab_beam(abA, abB, 0.05f);
+}
 inline void draw_car_debug() {
+    draw_editor_ab_debug();
     if (debug.mode == 0) return;
-
+draw_editor_selection_debug();
     if (debug.mode == DEBUG_JOINT_FORCE || debug.mode == DEBUG_JOINT_FORCE_PER_STIFFNESS) {
         draw_force_debug_joints();
         return;

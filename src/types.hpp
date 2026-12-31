@@ -575,6 +575,9 @@ struct editorObject {
     float length = 0.0f;
     int model_id = 0;
     std::vector<collision_box> obbs={};
+    bool has_ab = false;
+    Vec3 ab_a = { 0.0f, 0.0f, -2.0f };
+    Vec3 ab_b = { 0.0f, 0.0f,  2.0f };
 };
 struct carrenderdata {
     Vec3 points[MAX_PARTS];

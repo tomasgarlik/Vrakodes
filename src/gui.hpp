@@ -1322,7 +1322,23 @@ static void reset_group_drag() {
     group_dragging = false;
     group_drag_saved.clear();
 }
+void get_editor_selected_indices(std::vector<int>& out) {
+    out.clear();
+    if (!editor_mode) return;
 
+    if (!selected_group_path.empty()) {
+        if (editor_tree_dirty) {
+            rebuild_objects_tree(object_tree_root);
+            editor_tree_dirty = false;
+        }
+        const FolderNode* group_node = find_folder_node(object_tree_root, selected_group_path);
+        if (group_node) {
+            collect_folder_object_indices(*group_node, out);
+        }
+    } else if (selected_idx >= 0 && selected_idx < static_cast<int>(editorObjects.size())) {
+        out.push_back(selected_idx);
+    }
+}
 static void draw_folder_node(
     const FolderNode& node,
     const std::string& parent_path,
@@ -1495,8 +1511,8 @@ static bool draw_object_fields(editorObject& eo, bool* name_committed = nullptr)
             }
             changed = true;
         }
-        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.1f);
-        changed |= ImGui::DragFloat3("Rot", &eo.rot.x, 0.5f);
+        changed |= ImGui::DragFloat3("Pos", &eo.pos.x, 0.005f);
+        changed |= ImGui::DragFloat3("Rot", &eo.rot.x, 0.1f);
 
         ImGui::Separator();
         ImGui::Text("OBB boxy (%zu)", eo.obbs.size());
@@ -1539,6 +1555,318 @@ static bool draw_object_fields(editorObject& eo, bool* name_committed = nullptr)
         }
     }
 
+    return changed;
+}
+// =============================================================================
+// REŽIM 2 BODŮ (A / B) PRO SKLÁDÁNÍ ŘAD OBJEKTŮ
+// =============================================================================
+struct EditorMat3 {
+    float m[3][3];
+};
+
+
+static Vec3 ab_mat3_mul(const EditorMat3& M, Vec3 v) {
+    return {
+        M.m[0][0] * v.x + M.m[0][1] * v.y + M.m[0][2] * v.z,
+        M.m[1][0] * v.x + M.m[1][1] * v.y + M.m[1][2] * v.z,
+        M.m[2][0] * v.x + M.m[2][1] * v.y + M.m[2][2] * v.z
+    };
+}
+
+// Stejné pořadí rotací (Y -> X -> Z) jako OBB v debug.hpp
+static EditorMat3 ab_euler_deg_to_mat3(Vec3 rot_deg) {
+    const float d2r = PI / 180.0f;
+    float rx = rot_deg.x * d2r;
+    float ry = rot_deg.y * d2r;
+    float rz = rot_deg.z * d2r;
+
+    float sx = sinf(rx), cx = cosf(rx);
+    float sy = sinf(ry), cy = cosf(ry);
+    float sz = sinf(rz), cz = cosf(rz);
+
+    EditorMat3 R;
+    R.m[0][0] =  cz * cy - sz * sx * sy;
+    R.m[0][1] = -sz * cx;
+    R.m[0][2] =  cz * sy + sz * sx * cy;
+
+    R.m[1][0] =  sz * cy + cz * sx * sy;
+    R.m[1][1] =  cz * cx;
+    R.m[1][2] =  sz * sy - cz * sx * cy;
+
+    R.m[2][0] = -cx * sy;
+    R.m[2][1] =  sx;
+    R.m[2][2] =  cx * cy;
+    return R;
+}
+
+static Vec3 ab_mat3_to_euler_deg(const EditorMat3& R) {
+    float sx = fmaxf(-1.0f, fminf(1.0f, R.m[2][1]));
+    float rx = asinf(sx);
+    float cx = cosf(rx);
+
+    float ry = 0.0f;
+    float rz = 0.0f;
+    if (fabsf(cx) > 1e-4f) {
+        ry = atan2f(-R.m[2][0], R.m[2][2]);
+        rz = atan2f(-R.m[0][1], R.m[1][1]);
+    } else {
+        rz = 0.0f;
+        ry = atan2f(R.m[0][2], R.m[0][0]);
+    }
+
+    const float r2d = 180.0f / PI;
+    return { rx * r2d, ry * r2d, rz * r2d };
+}
+
+static bool ab_get_local_horiz_forward(const Vec3& local_a, const Vec3& local_b, Vec3& out_f0) {
+    float dx = local_b.x - local_a.x;
+    float dz = local_b.z - local_a.z;
+    float len = sqrtf(dx * dx + dz * dz);
+    if (len < 1e-4f) return false;
+    out_f0 = { dx / len, 0.0f, dz / len };
+    return true;
+}
+// Sestaví matici R = R_worldY(yaw) * R_perp(pitch), nulový roll kolem AB
+static EditorMat3 ab_build_mat_from_yaw_pitch(Vec3 f0, float yaw_deg, float pitch_deg) {
+    const float d2r = PI / 180.0f;
+    float yaw = yaw_deg * d2r;
+    float pitch = pitch_deg * d2r;
+
+    float sy = sinf(yaw),   cy = cosf(yaw);
+    float sp = sinf(pitch), cp = cosf(pitch);
+
+    auto rot_world_y = [sy, cy](Vec3 v) -> Vec3 {
+        return { v.x * cy + v.z * sy, v.y, -v.x * sy + v.z * cy };
+    };
+
+    // Lokální báze: r0 (kolmá vodorovná), u0 (+Y), f0 (směr A -> B v XZ)
+    Vec3 r0  = {  f0.z, 0.0f, -f0.x };
+    Vec3 u_p = { -sp * f0.x, cp, -sp * f0.z };
+    Vec3 f_p = {  cp * f0.x, sp,  cp * f0.z };
+
+    Vec3 r_w = rot_world_y(r0);
+    Vec3 u_w = rot_world_y(u_p);
+    Vec3 f_w = rot_world_y(f_p);
+
+    // Sloupce matice R (obrazy lokálních os X, Y, Z)
+    Vec3 col0 = { f0.z * r_w.x + f0.x * f_w.x, f0.z * r_w.y + f0.x * f_w.y, f0.z * r_w.z + f0.x * f_w.z };
+    Vec3 col1 = u_w;
+    Vec3 col2 = { -f0.x * r_w.x + f0.z * f_w.x, -f0.x * r_w.y + f0.z * f_w.y, -f0.x * r_w.z + f0.z * f_w.z };
+
+    EditorMat3 R;
+    R.m[0][0] = col0.x; R.m[0][1] = col1.x; R.m[0][2] = col2.x;
+    R.m[1][0] = col0.y; R.m[1][1] = col1.y; R.m[1][2] = col2.y;
+    R.m[2][0] = col0.z; R.m[2][1] = col1.z; R.m[2][2] = col2.z;
+    return R;
+}
+
+static void ab_extract_yaw_pitch(const EditorMat3& R, Vec3 f0, float& out_yaw_deg, float& out_pitch_deg) {
+    Vec3 fw = ab_mat3_mul(R, f0);
+    const float r2d = 180.0f / PI;
+
+    float fy = fmaxf(-1.0f, fminf(1.0f, fw.y));
+    out_pitch_deg = asinf(fy) * r2d;
+
+    float hlen = sqrtf(fw.x * fw.x + fw.z * fw.z);
+    if (hlen > 1e-4f) {
+        float wx = fw.x / hlen;
+        float wz = fw.z / hlen;
+        float sin_y = f0.z * wx - f0.x * wz;
+        float cos_y = f0.x * wx + f0.z * wz;
+        out_yaw_deg = atan2f(sin_y, cos_y) * r2d;
+    } else {
+        out_yaw_deg = 0.0f;
+    }
+}
+
+static float ab_wrap_deg(float a) {
+    while (a >  180.0f) a -= 360.0f;
+    while (a < -180.0f) a += 360.0f;
+    return a;
+}
+
+static bool ab_cube_enabled = false;
+static Vec3 ab_cube_local_a = { 0.0f, 0.0f, -2.0f };
+static Vec3 ab_cube_local_b = { 0.0f, 0.0f,  2.0f };
+
+static bool ab_resolve_anchors(editorObject& eo, bool*& out_enabled, Vec3*& out_a, Vec3*& out_b) {
+    if (eo.type == "model") {
+        out_enabled = &eo.has_ab;
+        out_a = &eo.ab_a;
+        out_b = &eo.ab_b;
+        return true;
+    }
+    if (eo.type == "cube") {
+        out_enabled = &ab_cube_enabled;
+        out_a = &ab_cube_local_a;
+        out_b = &ab_cube_local_b;
+        return true;
+    }
+    return false;
+}
+
+static bool ab_get_anchors(const editorObject& eo, Vec3& out_a, Vec3& out_b) {
+    if (eo.type == "model") {
+        if (!eo.has_ab) return false;
+        out_a = eo.ab_a;
+        out_b = eo.ab_b;
+        return true;
+    }
+    if (eo.type == "cube") {
+        if (!ab_cube_enabled) return false;
+        out_a = ab_cube_local_a;
+        out_b = ab_cube_local_b;
+        return true;
+    }
+    return false;
+}
+
+bool get_editor_ab_world_points(Vec3& outA, Vec3& outB) {
+    if (!editor_mode) return false;
+    if (!selected_group_path.empty()) return false;
+    if (selected_idx < 0 || selected_idx >= static_cast<int>(editorObjects.size())) return false;
+
+    const editorObject& eo = editorObjects[selected_idx];
+    Vec3 local_a, local_b;
+    if (!ab_get_anchors(eo, local_a, local_b)) return false;
+
+    EditorMat3 R = ab_euler_deg_to_mat3(eo.rot);
+    Vec3 offA = ab_mat3_mul(R, local_a);
+    Vec3 offB = ab_mat3_mul(R, local_b);
+    outA = { eo.pos.x + offA.x, eo.pos.y + offA.y, eo.pos.z + offA.z };
+    outB = { eo.pos.x + offB.x, eo.pos.y + offB.y, eo.pos.z + offB.z };
+    return true;
+}
+// Vykreslí UI sekci v inspectoru; vrací true, pokud se objekt změnil
+static bool draw_ab_anchor_controls(editorObject& eo, bool& out_chain_duplicate) {
+    bool* enabled = nullptr;
+    Vec3* local_a = nullptr;
+    Vec3* local_b = nullptr;
+    if (!ab_resolve_anchors(eo, enabled, local_a, local_b)) return false;
+
+    bool changed = false;
+    ImGui::Separator();
+    const char* cb_label = (eo.type == "model")
+        ? "Body A / B (uloží se k objektu)"
+        : "Režim 2 bodů (A / B)";
+    ImGui::Checkbox(cb_label, enabled);
+    if (!(*enabled)) return false;
+
+    ImGui::PushID("ab_tool");
+
+    ImGui::DragFloat3("Local A", &local_a->x, 0.02f, 0.0f, 0.0f, "%.3f");
+    ImGui::DragFloat3("Local B", &local_b->x, 0.02f, 0.0f, 0.0f, "%.3f");
+
+    if (eo.type == "cube") {
+        if (ImGui::Button("Cube ±X")) {
+            *local_a = { -eo.size.x * 0.5f, 0.0f, 0.0f };
+            *local_b = {  eo.size.x * 0.5f, 0.0f, 0.0f };
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Cube ±Z")) {
+            *local_a = { 0.0f, 0.0f, -eo.size.z * 0.5f };
+            *local_b = { 0.0f, 0.0f,  eo.size.z * 0.5f };
+        }
+    }
+
+    Vec3 f0;
+    if (!ab_get_local_horiz_forward(*local_a, *local_b, f0)) {
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "A a B nesmí mít stejné X a Z.");
+        ImGui::PopID();
+        return false;
+    }
+
+    EditorMat3 R = ab_euler_deg_to_mat3(eo.rot);
+    Vec3 offA = ab_mat3_mul(R, *local_a);
+    Vec3 offB = ab_mat3_mul(R, *local_b);
+    Vec3 worldA = { eo.pos.x + offA.x, eo.pos.y + offA.y, eo.pos.z + offA.z };
+    Vec3 worldB = { eo.pos.x + offB.x, eo.pos.y + offB.y, eo.pos.z + offB.z };
+
+    float yaw = 0.0f, pitch = 0.0f;
+    ab_extract_yaw_pitch(R, f0, yaw, pitch);
+
+    // --- BOD A (zelený) ---
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(0.3f, 1.0f, 0.4f, 1.0f), "Bod A (Rot otáčí A kolem B)");
+
+    Vec3 editA = worldA;
+    if (ImGui::DragFloat3("Pos A", &editA.x, 0.02f, 0.0f, 0.0f, "%.3f")) {
+        eo.pos.x += (editA.x - worldA.x);
+        eo.pos.y += (editA.y - worldA.y);
+        eo.pos.z += (editA.z - worldA.z);
+        changed = true;
+    }
+
+    float yawA = yaw;
+    float pitchA = -pitch;
+    bool rotA_changed = false;
+    rotA_changed |= ImGui::DragFloat("Yaw A (World Y)", &yawA, 0.25f, 0.0f, 0.0f, "%.2f°");
+    rotA_changed |= ImGui::DragFloat("Pitch A", &pitchA, 0.25f, -85.0f, 85.0f, "%.2f°");
+    if (rotA_changed) {
+        EditorMat3 R_new = ab_build_mat_from_yaw_pitch(f0, ab_wrap_deg(yawA), -pitchA);
+        Vec3 newOffB = ab_mat3_mul(R_new, *local_b);
+        eo.rot = ab_mat3_to_euler_deg(R_new);
+        eo.pos = { worldB.x - newOffB.x, worldB.y - newOffB.y, worldB.z - newOffB.z };
+        changed = true;
+    }
+
+    // --- BOD B (červený) ---
+    ImGui::Separator();
+    ImGui::TextColored(ImVec4(1.0f, 0.35f, 0.35f, 1.0f), "Bod B (Rot otáčí B kolem A)");
+
+    if (changed) {
+        R = ab_euler_deg_to_mat3(eo.rot);
+        offA = ab_mat3_mul(R, *local_a);
+        offB = ab_mat3_mul(R, *local_b);
+        worldA = { eo.pos.x + offA.x, eo.pos.y + offA.y, eo.pos.z + offA.z };
+        worldB = { eo.pos.x + offB.x, eo.pos.y + offB.y, eo.pos.z + offB.z };
+        ab_extract_yaw_pitch(R, f0, yaw, pitch);
+    }
+
+    Vec3 editB = worldB;
+    if (ImGui::DragFloat3("Pos B", &editB.x, 0.02f, 0.0f, 0.0f, "%.3f")) {
+        eo.pos.x += (editB.x - worldB.x);
+        eo.pos.y += (editB.y - worldB.y);
+        eo.pos.z += (editB.z - worldB.z);
+        changed = true;
+    }
+
+    float yawB = yaw;
+    float pitchB = pitch;
+    bool rotB_changed = false;
+    rotB_changed |= ImGui::DragFloat("Yaw B (World Y)", &yawB, 0.25f, 0.0f, 0.0f, "%.2f°");
+    rotB_changed |= ImGui::DragFloat("Pitch B", &pitchB, 0.25f, -85.0f, 85.0f, "%.2f°");
+    if (rotB_changed) {
+        EditorMat3 R_new = ab_build_mat_from_yaw_pitch(f0, ab_wrap_deg(yawB), pitchB);
+        Vec3 newOffA = ab_mat3_mul(R_new, *local_a);
+        eo.rot = ab_mat3_to_euler_deg(R_new);
+        eo.pos = { worldA.x - newOffA.x, worldA.y - newOffA.y, worldA.z - newOffA.z };
+        changed = true;
+    }
+
+    // --- AKCE: PROHOZENÍ O 180° A NAVÁZÁNÍ ŘADY ---
+    ImGui::Spacing();
+    if (ImGui::Button("Prohodit A <-> B (180°)", ImVec2(-1.0f, 0.0f))) {
+        EditorMat3 R_cur = ab_euler_deg_to_mat3(eo.rot);
+        Vec3 curOffB = ab_mat3_mul(R_cur, *local_b);
+        Vec3 oldWorldB = { eo.pos.x + curOffB.x, eo.pos.y + curOffB.y, eo.pos.z + curOffB.z };
+
+        float curYaw = 0.0f, curPitch = 0.0f;
+        ab_extract_yaw_pitch(R_cur, f0, curYaw, curPitch);
+
+        EditorMat3 R_flip = ab_build_mat_from_yaw_pitch(f0, ab_wrap_deg(curYaw + 180.0f), -curPitch);
+        Vec3 newOffA = ab_mat3_mul(R_flip, *local_a);
+
+        eo.rot = ab_mat3_to_euler_deg(R_flip);
+        eo.pos = { oldWorldB.x - newOffA.x, oldWorldB.y - newOffA.y, oldWorldB.z - newOffA.z };
+        changed = true;
+    }
+
+    if (ImGui::Button("Duplikovat za B (navázat)", ImVec2(-1.0f, 0.0f))) {
+        out_chain_duplicate = true;
+    }
+
+    ImGui::PopID();
     return changed;
 }
 void draw_editor_right_panel(float menu_bar_height) {
@@ -1608,13 +1936,31 @@ void draw_editor_right_panel(float menu_bar_height) {
     ImGui::EndChild();
 
     // =========================================================================
+    // PŘIPNUTÁ LIŠTA: REBUILD (vždy viditelný mezi browserem a properties)
+    // =========================================================================
+    ImGui::Spacing();
+    if (editor_world_dirty) {
+        ImGui::PushStyleColor(ImGuiCol_Button,        ImVec4(0.85f, 0.42f, 0.08f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.95f, 0.52f, 0.14f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive,  ImVec4(0.75f, 0.34f, 0.05f, 1.0f));
+    }
+    if (ImGui::Button(editor_world_dirty ? "Rebuild (neaplikované změny)" : "Rebuild", ImVec2(-1.0f, 28.0f))) {
+        apply_map_changes();
+        editor_world_dirty = false;
+    }
+    if (editor_world_dirty) {
+        ImGui::PopStyleColor(3);
+    }
+    ImGui::Spacing();
+
+    // =========================================================================
     // 2. DOLNÍ ČÁST: PARAMETRY VYBRANÉHO OBJEKTU NEBO GROUPY
     // =========================================================================
     ImGui::BeginChild("##editor_inspector", ImVec2(0.0f, 0.0f), true);
 
     bool do_duplicate = false;
     bool do_delete = false;
-
+    bool do_chain_duplicate = false;
     if (!selected_group_path.empty()) {
         const FolderNode* group_node = find_folder_node(object_tree_root, selected_group_path);
         std::vector<int> group_indices;
@@ -1703,6 +2049,9 @@ void draw_editor_right_panel(float menu_bar_height) {
         if (name_committed) {
             editor_tree_dirty = true;
         }
+        if (draw_ab_anchor_controls(eo, do_chain_duplicate)) {
+            editor_world_dirty = true;
+        }
     } else {
         ImGui::TextDisabled("Vyber položku nebo groupu v sekci Objects.");
     }
@@ -1721,14 +2070,27 @@ void draw_editor_right_panel(float menu_bar_height) {
         }
         editor_tree_dirty = true;
         editor_world_dirty = true;
+    } else if (do_chain_duplicate) {
+        const editorObject& src = editorObjects[selected_idx];
+        Vec3 local_a, local_b;
+        if (ab_get_anchors(src, local_a, local_b)) {
+            editorObject copy = src; // zkopíruje i has_ab, ab_a, ab_b
+            if (!copy.name.empty()) copy.name += "_next";
+
+            EditorMat3 R = ab_euler_deg_to_mat3(src.rot);
+            Vec3 offA = ab_mat3_mul(R, local_a);
+            Vec3 offB = ab_mat3_mul(R, local_b);
+            Vec3 oldWorldB = { src.pos.x + offB.x, src.pos.y + offB.y, src.pos.z + offB.z };
+
+            copy.pos = { oldWorldB.x - offA.x, oldWorldB.y - offA.y, oldWorldB.z - offA.z };
+
+            editorObjects.push_back(copy);
+            selected_idx = static_cast<int>(editorObjects.size()) - 1;
+            editor_tree_dirty = true;
+            editor_world_dirty = true;
+        }
     }
 
-    // Nechá tlačítko viditelné i po smazání posledního objektu
-    ImGui::Separator();
-    if (ImGui::Button(editor_world_dirty ? "Rebuild (neaplikované změny)" : "Rebuild")) {
-        apply_map_changes();
-        editor_world_dirty = false;
-    }
 
     ImGui::EndChild();
 

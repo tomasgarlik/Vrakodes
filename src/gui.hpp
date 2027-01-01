@@ -817,20 +817,12 @@ void display_settings(){
     display_check_box(itemx, itemy, t_fullscreen, "Fullscreen");
     display_check_box(itemx, itemy, t_highdpi, "High DPI");
     display_slider_int(itemx, itemy, t_shader_level, 0, 2, "Shader level");
-    // display_slider_int(itemx, itemy, t_renderer, 0, 1, "Renderer");
     display_slider_int(itemx, itemy, t_tex_pres, 1, 20, "Texture precision");
     display_slider_int(itemx, itemy, t_hud_render_interval, 1, 1000, "HUD render interval");
-    display_slider_int(itemx, itemy, t_STARTPAUSELENGTH, 5, 60, "Start pause length");
-    display_slider_int(itemx, itemy, t_TREE_QUALITY_DISTANCE, 10, 100, "Tree quality distance");
     display_slider_int(itemx, itemy, t_WIDTH, 640, 3840, "Screen width");
     display_slider_int(itemx, itemy, t_HEIGHT, 480, 2160, "Screen height");
-    display_slider_int(itemx, itemy, t_MAP_SIZE, 5000, 100000, "Map size");
-    display_slider_int(itemx, itemy, t_HUD_WIDTH, 400, 3200, "HUD width");
-    display_slider_int(itemx, itemy, t_HUD_HEIGHT, 300, 2400, "HUD height");
     itemy+=100;
     display_slider_int(itemx, itemy, t_collision_skip_rate, 1, 20, "Collision skip rate (frames)");
-    // display_slider_float(itemx, itemy, t_RAD_DEG, 1.0f, 100.0f, "RAD_DEG");
-    // display_slider_float(itemx, itemy, t_PI, 1.0f, 3.1415926535f, "Pi");
     display_slider_float(itemx, itemy, t_SIMULATION_FREQ, 10.0f, 30000.0f, "Sim Frequency (Hz)", 2.0f);
     display_slider_float(itemx, itemy, t_shift_interval, 50.0f, 5000.0f, "Shift Interval (M)");
 
@@ -854,24 +846,15 @@ void display_settings(){
         fullscreen = t_fullscreen;
         highdpi = t_highdpi;
         shader_level = t_shader_level;
-        renderer = t_renderer;
         tex_pres = t_tex_pres;
         hud_render_interval = t_hud_render_interval;
-        STARTPAUSELENGTH = t_STARTPAUSELENGTH;
-        TREE_QUALITY_DISTANCE = t_TREE_QUALITY_DISTANCE;
         WIDTH = t_WIDTH;
         HEIGHT = t_HEIGHT;
-        MAP_SIZE = t_MAP_SIZE;
-        HUD_WIDTH = t_HUD_WIDTH;
-        HUD_HEIGHT = t_HUD_HEIGHT;
         collision_skip_rate = t_collision_skip_rate;
         SHADOW_RESOLUTION = t_SHADOW_RESOLUTION;
-        RAD_DEG = t_RAD_DEG;
-        PI = t_PI;
         SIMULATION_FREQ = t_SIMULATION_FREQ;
         shift_interval = t_shift_interval;
         retina_scale = t_retina_scale;
-        min_fps = t_min_fps;
         render_distance = t_render_distance;
         slomo_slowness = t_slomo_slowness;
         light_ambient = t_light_ambient;
@@ -967,7 +950,8 @@ bool render_hud(){
             snprintf(
                 hud_text,
                 sizeof(hud_text),
-                "Vrakodes 1.0\nRenderer: %s, %s\nOpenGL version: %s\n \nFPS: %.1f\nChecked boxes: %d\nStep dt: %f\nActive cars: %d\nDriving car: %d\nJoints count: %d\nPoints count: %d\nDebug mode: %d\nChunks loaded: %d, Max: %d\nClosest roadpoint index: %d, dist %f\nPos: %.2f, %.2f, %.2f\nCar pos: %.2f, %.2f, %.2f\nRot: %.2f, %.2f\nEngine f: %.1f\n \nSpeed: %.1fKM/H\nMach: %.4f\nDamage: %.4f\nTime: %.2f\n \n%s",
+                "Vrakodes %s\nRenderer: %s, %s\nOpenGL version: %s\n \nFPS: %.1f\nChecked boxes: %d\nStep dt: %f\nActive cars: %d\nDriving car: %d\nJoints count: %d\nPoints count: %d\nDebug mode: %d\nChunks loaded: %d, Max: %d\nClosest roadpoint index: %d, dist %f\nPos: %.2f, %.2f, %.2f\nCar pos: %.2f, %.2f, %.2f\nRot: %.2f, %.2f\nEngine f: %.1f\n \nSpeed: %.1fKM/H\nMach: %.4f\nDamage: %.4f\nTime: %.2f\n \n%s",
+                VERSION_TEXT,
                 info_vkdr,
                 info_renderer,
                 info_glversion,

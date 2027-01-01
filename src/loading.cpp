@@ -850,7 +850,7 @@ void load_map_icons() {
         "assets/testmap_icon.png",
         "assets/redmap_icon.png",
         "assets/mountainmap_icon.png",
-        "assets/ng_testmap_icon.png"
+        "assets/maps/testmap/icon.png"
     };
 
     for (int i = 0; i < MAX_MAPS; i++) {

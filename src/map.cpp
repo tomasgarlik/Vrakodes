@@ -341,7 +341,7 @@ void rend_map_terrain(int cx, int cz)
     c->ter_z = cz;
 
     // Prahový sklon pro smooth shading (cos úhlu od svislice; 0.7f ~ 45 stupňů)
-    const float smooth_min_ny = 0.7f;
+    const float smooth_min_ny = 0.75f;
 
     // 1. Nastavení detailu podle LOD
     int base_step = (c->tex_pres > 0) ? c->tex_pres : tex_pres;
